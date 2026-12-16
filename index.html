@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1e3a5f">
+<title>Псалтирь — ежедневное чтение</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Псалтирь</h1>
+  <div id="date-line">…</div>
+  <div id="kathisma-line">…</div>
+</header>
+
+<div id="status-bar">
+  <span id="status-text">Загрузка…</span>
+  <button id="btn-update" title="Обновить">⟳</button>
+</div>
+
+<div class="controls">
+  <button id="btn-prev-k" title="Предыдущая кафизма">←</button>
+  <button id="btn-next-k" title="Следующая кафизма">→</button>
+  <button id="btn-font-minus">А−</button>
+  <button id="btn-font-plus">А+</button>
+  <button id="btn-history">История</button>
+  <button id="btn-settings">Настройки</button>
+</div>
+
+<main id="content">Текст появится здесь.</main>
+
+<!-- История -->
+<div id="history-modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><b>История чтения</b><button class="close" data-close="history-modal">✕</button></div>
+    <div id="history-list">Пока пусто — записи появятся после первых обновлений.</div>
+  </div>
+</div>
+
+<!-- Настройки -->
+<div id="settings-modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><b>Настройки</b><button class="close" data-close="settings-modal">✕</button></div>
+    <label>Ваша строка в расписании (фрагмент имени или фамилии)
+      <input id="reader-input" type="text" placeholder="Маккавеев">
+    </label>
+    <label>Прокси для запросов (по одному в строке, {url} — место для адреса)
+      <textarea id="proxy-input" rows="4" spellcheck="false"></textarea>
+    </label>
+    <label>Кафизма вручную (1–20) — если связь пропала
+      <div style="display:flex;gap:8px">
+        <input id="manual-kathisma" type="number" min="1" max="20" style="width:90px">
+        <button id="btn-manual">Показать</button>
+      </div>
+    </label>
+    <p class="hint">Обновление берёт данные с сайта храма (hram-petr-fevronia.ru) и показывает псалмы на церковнославянском. Списки имён — с той же страницы кафизмы.</p>
+  </div>
+</div>
+
+<script src="slavonic.js"></script>
+<script src="app.js"></script>
+<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,500 @@
+"use strict";
+
+/* ---------- Константы ---------- */
+const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
+const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
+
+const KATHISMA_PSLMS = {
+  1: [1, 8], 2: [9, 16], 3: [17, 23], 4: [24, 31], 5: [32, 36], 6: [37, 45],
+  7: [46, 54], 8: [55, 63], 9: [64, 69], 10: [70, 76], 11: [77, 84],
+  12: [85, 90], 13: [91, 100], 14: [101, 104], 15: [105, 108], 16: [109, 117],
+  17: [118, 118], 18: [119, 133], 19: [134, 142], 20: [143, 150],
+};
+
+const KATHISMA_WORDS = {
+  1: "первая", 2: "вторая", 3: "третья", 4: "четвёртая", 5: "пятая",
+  6: "шестая", 7: "седьмая", 8: "восьмая", 9: "девятая", 10: "десятая",
+  11: "одиннадцатая", 12: "двенадцатая", 13: "тринадцатая", 14: "четырнадцатая",
+  15: "пятнадцатая", 16: "шестнадцатая", 17: "семнадцатая", 18: "восемнадцатая",
+  19: "девятнадцатая", 20: "двадцатая",
+};
+
+const DEFAULT_PROXIES = [
+  "https://corsproxy.io/?url={url}",
+  "https://api.allorigins.win/raw?url={url}",
+  "https://api.codetabs.com/v1/proxy?quest={url}",
+];
+
+const LS_READER = "psalt_reader";
+const LS_PROXIES = "psalt_proxies";
+const LS_FONT = "psalt_font";
+const LS_HISTORY = "psalt_history";
+const LS_CACHE_TODAY = "psalt_today";
+const LS_LISTS = "psalt_lists_"; // + номер кафизмы
+
+/* ---------- Утилиты ---------- */
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function decodeEntities(s) {
+  return s
+    .replace(/&#8212;/g, "—").replace(/&#8230;/g, "…").replace(/&#183;/g, "·")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function getSettings() {
+  return {
+    reader: localStorage.getItem(LS_READER) || "Маккавеев",
+    proxies: JSON.parse(localStorage.getItem(LS_PROXIES) || "null") || DEFAULT_PROXIES.slice(),
+  };
+}
+
+/* ---------- Разбор страниц ---------- */
+function stripToBlocks(html) {
+  let body = html.slice(Math.max(0, html.indexOf("<body")));
+  body = body.replace(/<script[\s\S]*?<\/script>/gi, " ")
+             .replace(/<style[\s\S]*?<\/style>/gi, " ");
+  let t = body
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6])>/gi, "\n\n")
+    .replace(/<\/(td|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+  t = decodeEntities(t);
+  const blocks = [];
+  let cur = [];
+  for (const raw of t.split("\n")) {
+    const line = raw.replace(/\u00a0/g, " ").trim();
+    if (line === "") { if (cur.length) { blocks.push(cur); cur = []; } }
+    else cur.push(line);
+  }
+  if (cur.length) blocks.push(cur);
+  return blocks;
+}
+
+function parseMainPage(html, reader) {
+  // дата из шапки
+  const textOnly = decodeEntities(html.replace(/<[^>]+>/g, " "));
+  const dm = textOnly.match(/(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),\s*\d{1,2}\s+\S+\s+\d{4}\s+г\./);
+  const dateStr = dm ? dm[0].trim() : "";
+  // номер кафизмы у нужного читателя
+  const km = html.match(new RegExp(escapeRegExp(reader) + "[\\s\\S]{0,400}?kathisma=(\\d+)"));
+  return { date: dateStr, kathisma: km ? parseInt(km[1], 10) : null };
+}
+
+function isName(line) {
+  const ABBREV = ["патр.", "еп.", "прот.", "архим.", "иер.", "отр.", "мл.", "бол.", "мон.", "схимон.", "игум.", "воина"];
+  const STOP = ["и всех заповедавших", "Подаждь", "Псалтирь", "и яко Благ", "Темже", "Трисвятое", "Милосердный Господи", "Помяни, Господи"];
+  if (!line || line.endsWith(":") || /\d/.test(line)) return false;
+  if (STOP.some(k => line.includes(k))) return false;
+  if (!/[А-ЯЁа-яё]/.test(line)) return false;
+  if (line.length > 60) return false;
+  if (ABBREV.some(a => line.includes(a)) || line.includes("со чад")) return true;
+  const words = line.split(/\s+/);
+  return words.length >= 1 && words.length <= 5 && line[0] !== line[0].toLowerCase() && line[0] !== "и";
+}
+
+function cutLine(line, marker) {
+  const i = line.indexOf(marker);
+  return i === -1 ? line : line.slice(0, i).trim();
+}
+
+function collectListBlocks(blocks) {
+  const result = [];
+  for (const block of blocks) {
+    const nb = [];
+    let ended = false;
+    for (const raw of block) {
+      let line = cutLine(cutLine(raw, "и всех заповедавших"), "и яко Благ");
+      if (raw.includes("и всех заповедавших") || raw.includes("и яко Благ")) {
+        if (isName(line)) nb.push(line);
+        ended = true;
+        break;
+      }
+      if (isName(line)) nb.push(line);
+    }
+    if (nb.length) result.push(nb);
+    if (ended) break;
+  }
+  return result;
+}
+
+function findListBlocks(contentBlocks) {
+  const lists = { living: [], deceased: [] };
+  for (let i = 0; i < contentBlocks.length; i++) {
+    const block = contentBlocks[i];
+    const head = block.join(" ");
+    let start = -1;
+    for (let j = 0; j < block.length; j++) {
+      if (/Спаси и помилуй рабов Твоих\s*:/.test(block[j])) { start = j; break; }
+    }
+    if (start !== -1) {
+      const lst = collectListBlocks(contentBlocks.slice(i));
+      if (lst.length && lists.living.length < 2) lists.living.push(lst[0]);
+      continue;
+    }
+    if (head.includes("преставльшихся рабов Твоих") && lists.deceased.length === 0) {
+      const lst = collectListBlocks(contentBlocks.slice(i));
+      if (lst.length) lists.deceased = lst[0];
+    }
+  }
+  return lists;
+}
+
+/* ---------- Сборка текста ---------- */
+function slavonicNumber(n) {
+  // церковнославянская цифра с титлом: 1 -> а҃, 12 -> в҃і, 85 -> п҃е҃
+  const units = ["а", "в", "г", "д", "є", "ѕ", "з", "и", "ѳ"];
+  const tens = ["і", "к", "л", "м", "н", "ѯ", "о", "п", "ч"];
+  const hundreds = ["р", "с", "т", "у", "ф", "х", "ѱ", "ѡ"];
+  let s = "";
+  if (n >= 100) s += hundreds[Math.floor(n / 100) - 1];
+  const r = n % 100;
+  if (r > 0) {
+    if (r < 10) s += units[r - 1];
+    else if (r > 10 && r < 20) s += units[r - 11] + "і";
+    else {
+      s += tens[Math.floor(r / 10) - 1];
+      if (r % 10) s += units[(r % 10) - 1];
+    }
+  }
+  return s + "҃";
+}
+
+function slavonicPsalmLines(n) {
+  // строки псалма: заголовок с арабским номером, надписание, стихи с буквенными цифрами.
+  // если надписания нет в строке 0, а первый «стих» — короткая строка на запятую
+  // («Въ конецъ, ѱаломъ дв҃дꙋ,») — это надписание: снимаем номер и сдвигаем нумерацию
+  const data = SLAVONIC_PSLMS[String(n)];
+  if (!data) return null;
+  const zero = (data.find(d => d[0] === 0) || [0, ""])[1];
+  const first = (data.find(d => d[0] > 0) || [0, ""])[1];
+  const isOver = !zero && first && first.length <= 60 && first.endsWith(",");
+  const lines = ["Псаломъ " + n];
+  for (const [ln, txt] of data) {
+    if (isOver && ln === 1) continue; // это надписание, а не стих
+    if (ln === 0) {
+      if (txt) lines.push(txt);
+    } else {
+      lines.push(slavonicNumber(isOver ? ln - 1 : ln) + " " + txt);
+    }
+  }
+  return lines;
+}
+
+function buildTextFromParts(kathisma, frameBlocks, dateStr) {
+  // каркас с сайта храма уже содержит списки и молитвы — заменяем только блоки псалмов
+  const lo = KATHISMA_PSLMS[kathisma][0], hi = KATHISMA_PSLMS[kathisma][1];
+  const out = [];
+  if (dateStr) out.push(dateStr);
+  out.push("Кафизма " + KATHISMA_WORDS[kathisma]);
+  const ps = [];
+  for (let p = lo; p <= hi; p++) ps.push(String(p));
+  out.push("(псалмы " + ps.join(", ") + ")");
+  out.push("");
+
+  for (const block of frameBlocks) {
+    const m = block.length && block[0].match(/^Псаломъ (\d+)$/);
+    if (m && block.length >= 10) {
+      const nums = [];
+      for (const line of block) {
+        const pm = line.match(/^Псаломъ (\d+)$/);
+        if (pm) nums.push(parseInt(pm[1], 10));
+      }
+      if (nums.length) {
+        for (const n of nums) {
+          const ls = slavonicPsalmLines(n);
+          if (ls) out.push(...ls, "");
+        }
+        continue;
+      }
+    }
+    out.push(...block, "");
+  }
+  return out.join("\n");
+}
+
+function buildManualText(kathisma, lists, dateStr) {
+  // офлайн/ручная сборка: каркас минимальный, списки берём из кэша
+  const lo = KATHISMA_PSLMS[kathisma][0], hi = KATHISMA_PSLMS[kathisma][1];
+  const out = [];
+  if (dateStr) out.push(dateStr);
+  out.push("Кафизма " + KATHISMA_WORDS[kathisma]);
+  out.push("");
+  out.push("Приидите, поклонимся Цареви нашему Богу. (поклон)",
+           "Приидите, поклонимся и припадем Христу, Цареви нашему Богу. (поклон)",
+           "Приидите, поклонимся и припадем Самому Христу, Цареви и Богу нашему. (поклон)", "");
+  for (let n = lo; n <= hi; n++) {
+    const ls = slavonicPsalmLines(n);
+    if (ls) out.push(...ls, "");
+  }
+  const LIVING_HDR = "Милосердный Господи, да будет воля Твоя Святая, хотящая всем спастися и в разум истины прийти. Спаси и помилуй рабов Твоих:";
+  const LIVING_PRAYER = "и всех заповедавших нам молитися о них. Подаждь нам, Господи, душевный мир и телесное здравие, прости всякое согрешение, вольное и невольное, огради от врагов видимых и невидимых, малодушных укрепи, заблудших обрати, всех же нас утверди в любви Твоей, да пребудем с Тобой во веки.";
+  const DECEASED_HDR = "Помяни, Господи, Боже наш, в вере и надежди живота вечнаго преставльшихся рабов Твоих, братий и сестер наших:";
+  const DECEASED_PRAYER = "и яко Благ и Человеколюбец отпущаяй грехи и потребляяй неправды, ослаби, остави и прости вся вольная их согрешения и невольная, избави их вечная муки и огня геенскаго и даруй им причастие и наслаждение вечных Твоих благих, уготованных любящим Тя: аще бо и согрешиша, но не отступиша от Тебе, и несумненно во Отца и Сына и Святаго Духа, Бога Тя в Троице славимаго вероваша, и Единицу в Троице и Троицу во Единстве, православно даже до последняго своего издыхания исповедаша.";
+  const living = (lists && lists.living) || [];
+  const deceased = (lists && lists.deceased) || [];
+  let inserted = 0;
+  for (let s = 0; s < 3; s++) {
+    out.push("Слава:", "");
+    if (s < 2 && living[s]) {
+      out.push(LIVING_HDR, "");
+      for (const b of living[s]) out.push(...b, "");
+      out.push(LIVING_PRAYER, "");
+    } else if (s === 2 && deceased.length) {
+      out.push(DECEASED_HDR, "");
+      for (const b of deceased) out.push(...b, "");
+      out.push(DECEASED_PRAYER, "");
+      out.push("Темже милостив тем буди, и веру, яже в Тя вместо дел вмени, и со святыми Твоими, яко Щедр, упокой: несть бо человека, иже поживет и не согрешит. Но Ты Един еси кроме всякаго греха, и правда Твоя, правда во веки, и Ты еси Един Бог милостей и щедрот, и человеколюбия, и Тебе славу возсылаем, Отцу и Сыну и Святому Духу, ныне и присно и во веки веков.", "");
+    } else {
+      out.push("[Список имён недоступен — нет связи с сайтом храма]", "");
+    }
+    inserted++;
+  }
+  return out.join("\n");
+}
+
+function frameOnlyPsalms(kathisma) {
+  // каркас без списков: только начало и славянские псалмы (офлайн-вариант)
+  const lo = KATHISMA_PSLMS[kathisma][0], hi = KATHISMA_PSLMS[kathisma][1];
+  const out = ["", "Кафизма " + KATHISMA_WORDS[kathisma], "", "(псалмы " + lo + "–" + hi + ")", ""];
+  out.push("Приидите, поклонимся Цареви нашему Богу. (поклон)",
+           "Приидите, поклонимся и припадем Христу, Цареви нашему Богу. (поклон)",
+           "Приидите, поклонимся и припадем Самому Христу, Цареви и Богу нашему. (поклон)", "");
+  for (let n = lo; n <= hi; n++) {
+    const ls = slavonicPsalmLines(n);
+    if (ls) out.push(...ls, "");
+  }
+  out.push("[Списки имён недоступны офлайн — включите связь и обновите]");
+  return out.join("\n");
+}
+
+/* ---------- Сеть через прокси ---------- */
+async function fetchViaProxies(url, timeoutMs) {
+  const { proxies } = getSettings();
+  for (const tpl of proxies) {
+    const target = tpl.replace("{url}", encodeURIComponent(url));
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs || 30000);
+      const resp = await fetch(target, { signal: ctrl.signal, headers: { "Accept": "text/html,*/*" } });
+      clearTimeout(timer);
+      if (!resp.ok) continue;
+      const text = await resp.text();
+      if (text && text.length > 500) return text;
+    } catch (e) { /* следующий прокси */ }
+  }
+  return null;
+}
+
+/* ---------- Обновление дня ---------- */
+async function updateDaily(force) {
+  const settings = getSettings();
+  setStatus("Обновляю данные с сайта храма…");
+
+  // 1) автообновлённый файл (если ведётся)
+  let latest = null;
+  try {
+    const r = await fetch("data/latest.json", { cache: "no-store" });
+    if (r.ok) latest = await r.json();
+  } catch (e) { /* нет файла — норм */ }
+
+  const fresh = latest && latest.text && (Date.now() - new Date(latest.generated_at).getTime() < 20 * 3600 * 1000);
+
+  // 2) живая загрузка через прокси
+  if (!fresh || force) {
+    setStatus("Пробую прямую загрузку через прокси…");
+    const mainHtml = await fetchViaProxies(HRAM_MAIN);
+    if (mainHtml) {
+      const { date, kathisma } = parseMainPage(mainHtml, settings.reader);
+      if (kathisma) {
+        const kHtml = await fetchViaProxies(HRAM_KATH + kathisma);
+        if (kHtml) {
+          const blocks = stripToBlocks(kHtml);
+          const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
+          const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
+          const content = blocks.slice(s, e > s ? e : undefined);
+          const lists = findListBlocks(content);
+          localStorage.setItem(LS_LISTS + kathisma, JSON.stringify(lists));
+          const text = buildTextFromParts(kathisma, content, date);
+          saveToday({ date, kathisma, text, source: "сайт храма (через прокси)", ts: Date.now() });
+          render(text, date, kathisma, "напрямую с сайта");
+          setStatus("Обновлено: " + (date || "данные сайта"));
+          return;
+        }
+      }
+    }
+  }
+
+  // 3) свежий файл автообновления
+  if (fresh) {
+    saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
+    render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
+    setStatus("Данные автообновления от " + (latest.generated_at || "").slice(0, 16).replace("T", " "));
+    return;
+  }
+
+  // 4) вчерашний кэш
+  const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
+  if (cached && !force) {
+    render(cached.text, cached.date, cached.kathisma, "кэш от " + new Date(cached.ts).toLocaleString("ru-RU"));
+    setStatus("Нет связи — показан кэш. Можно выбрать кафизму вручную в настройках.");
+    return;
+  }
+
+  // 5) офлайн без списков
+  setStatus("Нет связи с сайтом храма. Псалмы показаны без списков имён.");
+  const n = (latest && latest.kathisma) || (cached && cached.kathisma) || 1;
+  render(frameOnlyPsalms(n), "", n, "офлайн");
+}
+
+function saveToday(entry) {
+  localStorage.setItem(LS_CACHE_TODAY, JSON.stringify(entry));
+  const hist = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]");
+  const withoutSame = hist.filter(h => h.date !== entry.date);
+  withoutSame.unshift(entry);
+  localStorage.setItem(LS_HISTORY, JSON.stringify(withoutSame.slice(0, 60)));
+}
+
+/* ---------- Отображение ---------- */
+let curKath = 1;
+const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начинается с буквенной цифры + титло
+
+function render(text, dateStr, kathisma, source) {
+  document.getElementById("date-line").textContent = dateStr || "Дата недоступна";
+  document.getElementById("kathisma-line").textContent =
+    "Кафизма " + (KATHISMA_WORDS[kathisma] || kathisma) +
+    (KATHISMA_PSLMS[kathisma] ? " (псалмы " + KATHISMA_PSLMS[kathisma][0] + "–" + KATHISMA_PSLMS[kathisma][1] + ")" : "");
+  if (kathisma) curKath = kathisma;
+  const c = document.getElementById("content");
+  c.innerHTML = "";
+  let headDone = false;
+  for (const block of text.split("\n\n")) {
+    const lines = block.split("\n");
+    if (!headDone) {
+      // шапка: дата / название кафизмы / список псалмов — отдельными строками
+      ["date-line", "kathisma-title", "psalm-range"].forEach((cls, i) => {
+        if (i >= lines.length) return;
+        const d = document.createElement("div");
+        d.className = "blk " + cls;
+        d.textContent = lines[i];
+        c.appendChild(d);
+      });
+      headDone = true;
+      continue;
+    }
+    const div = document.createElement("div");
+    const t = lines.join(" ");
+    if (/^Псаломъ (\d+)$/.test(lines[0])) {
+      div.className = "blk psalm";
+      let inner = '<div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
+      let verses = lines.slice(1);
+      if (verses.length && !VERSE_RE.test(verses[0])) {
+        inner += '<div class="overtext">' + esc(verses[0]) + "</div>";
+        verses = verses.slice(1);
+      }
+      inner += verses.map(esc).join("<br>");
+      div.innerHTML = inner;
+    } else {
+      if (/^Слава:?\s*$/.test(t)) div.className = "blk slava";
+      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) div.className = "blk list-header";
+      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) div.className = "blk prayer";
+      else if (t.length > 250) div.className = "blk psalm";
+      else div.className = "blk";
+      div.innerHTML = lines.map(esc).join("<br>");
+    }
+    c.appendChild(div);
+  }
+  window.scrollTo({ top: 0 });
+}
+
+function setStatus(msg) { document.getElementById("status-text").textContent = msg; }
+
+/* ---------- Настройки и история ---------- */
+function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
+function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+
+function showHistory() {
+  const hist = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]");
+  const list = document.getElementById("history-list");
+  list.innerHTML = "";
+  if (!hist.length) { list.textContent = "Пока пусто — записи появятся после первых обновлений."; return; }
+  for (const h of hist) {
+    const item = document.createElement("div");
+    item.className = "hist-item";
+    item.innerHTML = "<b>" + esc(h.date || "(дата неизвестна)") + "</b> — кафизма " + h.kathisma +
+      "<br><small>" + new Date(h.ts).toLocaleString("ru-RU") + "</small>";
+    item.addEventListener("click", () => {
+      closeModal("history-modal");
+      render(h.text, h.date, h.kathisma, "история");
+      setStatus("Показана запись истории за " + (h.date || ""));
+    });
+    list.appendChild(item);
+  }
+}
+
+/* ---------- Инициализация ---------- */
+document.getElementById("btn-update").addEventListener("click", () => updateDaily(true));
+document.getElementById("btn-font-plus").addEventListener("click", () => setFont(+1));
+document.getElementById("btn-font-minus").addEventListener("click", () => setFont(-1));
+document.getElementById("btn-history").addEventListener("click", showHistory);
+document.getElementById("btn-settings").addEventListener("click", () => {
+  const s = getSettings();
+  document.getElementById("reader-input").value = s.reader;
+  document.getElementById("proxy-input").value = s.proxies.join("\n");
+  openModal("settings-modal");
+});
+document.querySelectorAll(".close").forEach(b => b.addEventListener("click", () => closeModal(b.dataset.close)));
+document.getElementById("btn-manual").addEventListener("click", () => {
+  const n = parseInt(document.getElementById("manual-kathisma").value, 10);
+  if (!(n >= 1 && n <= 20)) return;
+  const lists = JSON.parse(localStorage.getItem(LS_LISTS + n) || "null");
+  closeModal("settings-modal");
+  if (lists && (lists.living.length || lists.deceased.length)) {
+    const text = buildManualText(n, lists, "");
+    render(text, "", n, "вручную (кэш списков)");
+    setStatus("Показана кафизма " + n + " со списками из кэша.");
+  } else {
+    render(frameOnlyPsalms(n), "", n, "офлайн");
+    setStatus("Показана кафизма " + n + " без списков имён.");
+  }
+});
+
+function showKathisma(n) {
+  if (!(n >= 1 && n <= 20)) return;
+  const lists = JSON.parse(localStorage.getItem(LS_LISTS + n) || "null");
+  if (lists && (lists.living.length || lists.deceased.length)) {
+    render(buildManualText(n, lists, ""), "", n, "вручную (кэш списков)");
+    setStatus("Показана кафизма " + n + " со списками из кэша. Кнопка ⟳ вернёт чтение на сегодня.");
+  } else {
+    render(frameOnlyPsalms(n), "", n, "офлайн");
+    setStatus("Показана кафизма " + n + " без списков имён — включите связь и нажмите ⟳.");
+  }
+}
+document.getElementById("btn-prev-k").addEventListener("click", () => showKathisma(curKath - 1));
+document.getElementById("btn-next-k").addEventListener("click", () => showKathisma(curKath + 1));
+
+function manualFrame(n) {
+  return [
+    ["Приидите, поклонимся Цареви нашему Богу. (поклон)",
+     "Приидите, поклонимся и припадем Христу, Цареви нашему Богу. (поклон)",
+     "Приидите, поклонимся и припадем Самому Христу, Цареви и Богу нашему. (поклон)"],
+    ["Псалтирь"],
+    ["Слава:"], ["Слава:"], ["Слава:"],
+  ];
+}
+
+function setFont(delta) {
+  let px = parseInt(localStorage.getItem(LS_FONT) || "18", 10) + delta * 2;
+  px = Math.max(13, Math.min(30, px));
+  localStorage.setItem(LS_FONT, String(px));
+  document.documentElement.style.setProperty("--font-size", px + "px");
+}
+setFont(0);
+
+document.getElementById("settings-modal").addEventListener("change", (e) => {
+  if (e.target.id === "reader-input") localStorage.setItem(LS_READER, e.target.value.trim() || "Маккавеев");
+  if (e.target.id === "proxy-input") {
+    const list = e.target.value.split("\n").map(x => x.trim()).filter(Boolean);
+    if (list.length) localStorage.setItem(LS_PROXIES, JSON.stringify(list));
+  }
+});
+
+updateDaily(false);
