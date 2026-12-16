@@ -1,0 +1,32 @@
+name: daily-update
+
+on:
+  schedule:
+    - cron: "5 0 * * *"    # 03:05 по Москве
+    - cron: "5 18 * * *"   # 21:05 по Москве
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Собрать текст на сегодня
+        run: python scripts/build_daily.py
+      - name: Закоммитить результат
+        run: |
+          git config user.name "psaltyr-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/latest.json
+          if git diff --cached --quiet; then
+            echo "Изменений нет"
+          else
+            git commit -m "Ежедневное обновление $(date -u +%F)"
+            git push
+          fi
