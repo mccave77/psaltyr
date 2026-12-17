@@ -54,6 +54,12 @@
     <label>Прокси для запросов (по одному в строке, {url} — место для адреса)
       <textarea id="proxy-input" rows="4" spellcheck="false"></textarea>
     </label>
+        <label>Режим чтения
+      <select id="reader-mode">
+        <option value="paged">Постранично</option>
+        <option value="scroll">Прокрутка вниз</option>
+      </select>
+    </label>
     <label>Кафизма вручную (1–20) — если связь пропала
       <div style="display:flex;gap:8px">
         <input id="manual-kathisma" type="number" min="1" max="20" style="width:90px">
