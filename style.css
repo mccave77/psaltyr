@@ -42,9 +42,32 @@ header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 1px; }
 }
 
 #content {
-  padding: 8px 16px 60px;
+  padding: 4px 16px 0;
   font-size: var(--font-size);
   line-height: 1.65;
+  overflow: hidden;
+}
+.page { display: none; }
+.page.active { display: block; }
+.page.tall { height: 100%; overflow-y: auto; }
+.unit-gap { margin-top: 14px; }
+.p-verse {
+  font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
+  line-height: 1.75;
+}
+#measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  line-height: 1.65;
+}
+#page-indicator {
+  align-self: center;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
 }
 .blk { margin: 0 0 14px; }
 .blk.slavonic { font-family: "Noto Serif", Georgia, serif; }
