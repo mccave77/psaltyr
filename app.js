@@ -434,11 +434,15 @@ function showHistory() {
 document.getElementById("btn-update").addEventListener("click", () => updateDaily(true));
 document.getElementById("btn-font-plus").addEventListener("click", () => setFont(+1));
 document.getElementById("btn-font-minus").addEventListener("click", () => setFont(-1));
-document.getElementById("btn-history").addEventListener("click", showHistory);
+(function () { const bh = document.getElementById("btn-history"); if (bh) bh.addEventListener("click", showHistory); })();
 document.getElementById("btn-settings").addEventListener("click", () => {
   const s = getSettings();
   document.getElementById("reader-input").value = s.reader;
   document.getElementById("proxy-input").value = s.proxies.join("\n");
+  const hn = document.getElementById("health-names");
+  if (hn) hn.value = localStorage.getItem(LS_NAMES_HEALTH) || "";
+  const rn = document.getElementById("repose-names");
+  if (rn) rn.value = localStorage.getItem(LS_NAMES_REPOSE) || "";
   openModal("settings-modal");
 });
 document.querySelectorAll(".close").forEach(b => b.addEventListener("click", () => closeModal(b.dataset.close)));
@@ -495,15 +499,72 @@ document.getElementById("settings-modal").addEventListener("change", (e) => {
     const list = e.target.value.split("\n").map(x => x.trim()).filter(Boolean);
     if (list.length) localStorage.setItem(LS_PROXIES, JSON.stringify(list));
   }
+  if (e.target.id === "health-names") localStorage.setItem(LS_NAMES_HEALTH, e.target.value.trim());
+  if (e.target.id === "repose-names") localStorage.setItem(LS_NAMES_REPOSE, e.target.value.trim());
 });
 
 updateDaily(false);
-/* ---------- Постраничный режим ---------- */
+
+/* ============================================================
+   Постраничный режим, режим чтения, тапы и свои имена (v3)
+   ============================================================ */
+const LS_PAGER = "psalt_pager";
+const LS_NAMES_HEALTH = "psalt_names_health";
+const LS_NAMES_REPOSE = "psalt_names_repose";
 let curPage = 0;
 let pageCount = 1;
+let lastRenderArgs = null;
 
-const KEEP_WITH_NEXT = { "psalm-header": 1, "overtext": 1, "date-line": 1, "kathisma-title": 1, "psalm-range": 1, "slava": 1, "list-header": 1 };
-const HAS_TOP_MARGIN = { "psalm-header": 1, "overtext": 1, "kathisma-title": 1, "list-header": 1 };
+function readingPaged() {
+  return (localStorage.getItem(LS_PAGER) || "paged") !== "scroll";
+}
+
+/* ---------- Свои имена из настроек ---------- */
+/* Вставляются по одному в строку в конец блока
+   «Александра / бол. Ирину / Димитрия / отр. Георгия / Ирину / Ксению» (о здравии)
+   и блока «Виктора / Михаила / Валентину» (об упокоении). */
+const HEALTH_SIG = ["Александра", "бол. Ирину", "Димитрия"];
+const REPOSE_SIG = ["Виктора", "Михаила", "Валентину"];
+
+function parseNames(raw) {
+  return (raw || "").split(/[\n,;]+/).map((s) => s.trim().replace(/\s+/g, " ")).filter(Boolean);
+}
+
+function injectNames(raw) {
+  let text = raw;
+  try {
+    const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH));
+    const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE));
+    if (!health.length && !repose.length) return text;
+    const blocks = text.split("\n\n");
+    const patch = (sig, names) => {
+      for (let i = 0; i < blocks.length; i++) {
+        const lines = blocks[i].split("\n");
+        let ok = true;
+        for (let k = 0; k < sig.length; k++) {
+          if ((lines[k] || "").trim() !== sig[k]) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const have = {};
+        lines.forEach((l) => { have[l.trim()] = 1; });
+        const add = names.filter((n) => !have[n]);
+        if (add.length) lines.push(...add);
+        blocks[i] = lines.join("\n");
+        break;
+      }
+    };
+    if (health.length) patch(HEALTH_SIG, health);
+    if (repose.length) patch(REPOSE_SIG, repose);
+    text = blocks.join("\n\n");
+  } catch (e) { /* без имён */ }
+  return text;
+}
+
+/* ---------- Измерение и разбиение на страницы ---------- */
+const KEEP_WITH_NEXT = { "psalm-header": 1, "date-line": 1, "kathisma-title": 1, "psalm-range": 1, "slava": 1, "list-header": 1 };
+const HAS_TOP_MARGIN = { "psalm-header": 1, "kathisma-title": 1, "list-header": 1 };
+const FRAG_MIN = 140;  // строки длиннее режутся на части
+const FRAG_MAX = 130;  // максимальная длина куска
 
 function ensureMeasure() {
   let m = document.getElementById("measure");
@@ -517,6 +578,7 @@ function ensureMeasure() {
   const cs = getComputedStyle(content);
   m.style.width = Math.max(200, content.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px";
   m.style.fontSize = cs.fontSize;
+  m.style.lineHeight = cs.lineHeight;
   return m;
 }
 
@@ -524,6 +586,35 @@ function unitClass(u) {
   let c = u.cls || "";
   if (u.gap && !HAS_TOP_MARGIN[c]) c = (c ? c + " " : "") + "unit-gap";
   return c;
+}
+
+/* Длинные абзацы (молитвы, тропари) режем по границам предложений и запятых,
+   чтобы страница заполнялась до конца и следующий блок начинался сразу на ней. */
+function splitParagraph(t) {
+  const out = [];
+  const push = (s) => { s = s.trim(); if (s) out.push(s); };
+  if (!t) return out;
+  const sentences = t.match(/[^.!?…]+[.!?…]+(?:["»”']|\))*|[^.!?…]+$/g) || [t];
+  let buf = "";
+  for (let i = 0; i < sentences.length; i++) {
+    const s = sentences[i];
+    if (s.length > FRAG_MAX) {
+      if (buf.trim()) { push(buf); buf = ""; }
+      const parts = s.split(/([:;,])\s+/);
+      let b = "";
+      for (let k = 0; k < parts.length; k += 2) {
+        const chunk = parts[k] + (parts[k + 1] ? parts[k + 1] + " " : "");
+        if (b && b.length + chunk.length > FRAG_MAX) { push(b); b = ""; }
+        b += chunk;
+      }
+      if (b.trim()) push(b);
+    } else {
+      if (buf && buf.length + s.length > FRAG_MAX) { push(buf); buf = ""; }
+      buf += (buf ? " " : "") + s;
+    }
+  }
+  if (buf.trim()) push(buf);
+  return out;
 }
 
 function collectUnits(root) {
@@ -538,22 +629,38 @@ function collectUnits(root) {
       let buf = "";
       const flush = () => {
         const t = buf.trim();
-        if (t) units.push({ cls: "p-verse", html: esc(t), keep: false, gap: false });
         buf = "";
+        if (!t) return;
+        const pieces = t.length > FRAG_MIN ? splitParagraph(t) : [t];
+        for (const p of pieces) units.push({ cls: "p-verse", html: esc(p), keep: false, gap: false });
       };
       el.childNodes.forEach((n) => {
         if (n.nodeType === 3) buf += n.nodeValue;
         else if (n.tagName === "BR") flush();
-        else buf += (n.textContent || "");
+        else if (n.classList && (n.classList.contains("psalm-header") || n.classList.contains("overtext"))) {
+          /* заголовок и надписание уже выведены отдельными единицами — в стих не попадают */
+        } else buf += (n.textContent || "");
       });
       flush();
     } else {
       const parts = el.innerHTML.split(/<br\s*\/?>/i);
-      parts.forEach((part, i) => {
+      let first = true;
+      for (const part of parts) {
         const t = part.trim();
-        if (!t) return;
-        units.push({ cls, html: t, keep: !!KEEP_WITH_NEXT[cls], gap: i === 0 && !HAS_TOP_MARGIN[cls] });
-      });
+        if (!t) continue;
+        const pieces = t.length > FRAG_MIN ? splitParagraph(t) : [t];
+        for (let pi = 0; pi < pieces.length; pi++) {
+          let c = cls;
+          if (pi > 0) c = (c ? c + " " : "") + "frag-cont";
+          units.push({
+            cls: c,
+            html: esc(pieces[pi]),
+            keep: pieces.length === 1 && !!KEEP_WITH_NEXT[cls],
+            gap: first && pi === 0 && !HAS_TOP_MARGIN[cls],
+          });
+        }
+        first = false;
+      }
     }
   }
   return units;
@@ -632,99 +739,6 @@ function nextPage() { if (curPage < pageCount - 1) showPage(curPage + 1); }
 function prevPage() { if (curPage > 0) showPage(curPage - 1); }
 
 function paginate(reset) {
-  const content = document.getElementById("content");
-  if (!content.children.length) return;
-  if (reset !== false) curPage = 0;
-  const top = content.getBoundingClientRect().top;
-  const pageH = Math.max(180, window.innerHeight - top - 14);
-  content.style.height = pageH + "px";
-  const measure = ensureMeasure();
-  const units = collectUnits(content);
-  measureUnits(units, measure);
-  const pages = packUnits(units, pageH);
-  pageCount = pages.length;
-  renderPages(content, pages);
-  showPage(Math.min(curPage, pageCount - 1));
-}
-
-/* обёртки: после каждой отрисовки и смены шрифта страницы пересобираются */
-(function () {
-  const baseRender = render;
-  render = function (text, dateStr, kathisma, source) {
-    baseRender(text, dateStr, kathisma, source);
-    try {
-      curPage = 0;
-      paginate();
-    } catch (e) { /* если страницы не собрались — остаётся прокрутка */ }
-  };
-  const baseSetFont = setFont;
-  setFont = function (delta) {
-    baseSetFont(delta);
-    try { paginate(false); } catch (e) { /* без пересборки */ }
-  };
-})();
-
-const bPagePrev = document.getElementById("btn-page-prev");
-const bPageNext = document.getElementById("btn-page-next");
-if (bPagePrev) bPagePrev.addEventListener("click", prevPage);
-if (bPageNext) bPageNext.addEventListener("click", nextPage);
-
-let resizeTimer = null;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => paginate(false), 150);
-});
-
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(() => paginate(false)).catch(() => {});
-}
-
-/* перелистывание свайпом влево/вправо */
-let touchX = null, touchY = null, touchOK = false;
-document.addEventListener("touchstart", (e) => {
-  touchOK = !e.target.closest("button, input, textarea, select, .modal");
-  touchX = e.touches[0].clientX;
-  touchY = e.touches[0].clientY;
-}, { passive: true });
-document.addEventListener("touchend", (e) => {
-  if (touchX === null || !touchOK) { touchX = null; return; }
-  const dx = e.changedTouches[0].clientX - touchX;
-  const dy = e.changedTouches[0].clientY - touchY;
-  touchX = null;
-  if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
-    if (dx < 0) nextPage(); else prevPage();
-  }
-}, { passive: true });
-/* ---------- Тап по краям + выбор режима чтения (v2) ----------
-   Добавлять в КОНЕЦ app.js. Старый блок «Постраничный режим» не удалять:
-   этот блок доопределяет его функции (последнее объявление выигрывает). */
-
-const LS_PAGER = "psalt_pager";
-let lastRenderArgs = null;
-
-function readingPaged() {
-  return (localStorage.getItem(LS_PAGER) || "paged") !== "scroll";
-}
-
-/* #measure теперь наследует межстрочный интервал контента точно */
-function ensureMeasure() {
-  let m = document.getElementById("measure");
-  if (!m) {
-    m = document.createElement("div");
-    m.id = "measure";
-    m.setAttribute("aria-hidden", "true");
-    document.body.appendChild(m);
-  }
-  const content = document.getElementById("content");
-  const cs = getComputedStyle(content);
-  m.style.width = Math.max(200, content.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px";
-  m.style.fontSize = cs.fontSize;
-  m.style.lineHeight = cs.lineHeight;
-  return m;
-}
-
-/* в режиме «прокрутка» страниц нет */
-function paginate(reset) {
   if (!readingPaged()) return;
   const content = document.getElementById("content");
   if (!content.children.length) return;
@@ -749,17 +763,43 @@ function applyMode() {
   if (a) { try { render(a[0], a[1], a[2], a[3]); } catch (e) {} }
 }
 
-/* запоминаем последний текст, чтобы переключение режима могло перерисовать его */
+/* обёртки render/setFont: запоминаем исходный текст и пересобираем страницы;
+   перед отрисовкой в текст добавляются свои имена из настроек */
 (function () {
-  const renderPrev = render;
+  const baseRender = render;
   render = function (text, dateStr, kathisma, source) {
     lastRenderArgs = [text, dateStr, kathisma, source];
+    const injected = injectNames(text);
     if (!readingPaged()) document.getElementById("content").style.height = "";
-    renderPrev(text, dateStr, kathisma, source);
+    baseRender(injected, dateStr, kathisma, source);
+    try {
+      curPage = 0;
+      paginate();
+    } catch (e) { /* если страницы не собрались — остаётся прокрутка */ }
+  };
+  const baseSetFont = setFont;
+  setFont = function (delta) {
+    baseSetFont(delta);
+    try { paginate(false); } catch (e) { /* без пересборки */ }
   };
 })();
 
-/* переключатель в настройках */
+const bPagePrev = document.getElementById("btn-page-prev");
+const bPageNext = document.getElementById("btn-page-next");
+if (bPagePrev) bPagePrev.addEventListener("click", prevPage);
+if (bPageNext) bPageNext.addEventListener("click", nextPage);
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (readingPaged()) paginate(false); }, 150);
+});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => paginate(false)).catch(() => {});
+}
+
+/* переключатель режима чтения в настройках */
 document.getElementById("settings-modal").addEventListener("change", (e) => {
   if (e.target.id === "reader-mode") {
     localStorage.setItem(LS_PAGER, e.target.value);
@@ -770,21 +810,12 @@ document.getElementById("btn-settings").addEventListener("click", () => {
   const sel = document.getElementById("reader-mode");
   if (sel) sel.value = readingPaged() ? "paged" : "scroll";
 });
-
 document.body.classList.toggle("scroll-mode", !readingPaged());
 
-let resizeTimer2 = null;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer2);
-  resizeTimer2 = setTimeout(() => { if (readingPaged()) paginate(false); }, 150);
-});
-
 /* перелистывание: тап по правой трети — вперёд, по левой трети — назад,
-   свайп влево/вправо — как раньше. Старые слушатели свайпа гасим,
-   выставляя их переменной touchOK значение false (она в той же области видимости). */
+   свайп влево/вправо — как раньше */
 let tapX = null, tapY = null, tapOK = false;
 document.addEventListener("touchstart", (e) => {
-  touchOK = false;
   tapOK = !e.target.closest("button, input, textarea, select, .modal, .controls, header, #status-bar");
   tapX = e.touches[0].clientX;
   tapY = e.touches[0].clientY;
