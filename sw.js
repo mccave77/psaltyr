@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "psaltyr-v3";
+const CACHE = "psaltyr-v4";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "slavonic.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
