@@ -2,8 +2,11 @@ name: daily-update
 
 on:
   schedule:
-    - cron: "5 0 * * *"    # 03:05 по Москве
-    - cron: "5 18 * * *"   # 21:05 по Москве
+    - cron: "5 21 * * *"   # 00:05 по Москве
+    - cron: "0 0 * * *"    # 03:00 по Москве
+    - cron: "0 3 * * *"    # 06:00 по Москве
+    - cron: "0 9 * * *"    # 12:00 по Москве
+    - cron: "0 15 * * *"   # 18:00 по Москве
   workflow_dispatch:
 
 permissions:
@@ -17,16 +20,46 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Нарисовать иконки
+        run: |
+          pip install pillow
+          python - <<'PY'
+          import math
+          from PIL import Image, ImageDraw
+          def draw(size, maskable=False):
+              S = size*4
+              img = Image.new("RGBA",(S,S),(0,0,0,0))
+              d = ImageDraw.Draw(img)
+              bg=(30,58,95,255); gold=(212,175,55,255)
+              if maskable:
+                  d.rectangle([0,0,S,S],fill=bg); k=0.60
+              else:
+                  d.rounded_rectangle([0,0,S-1,S-1],radius=int(S*0.22),fill=bg); k=0.80
+              cx=cy=S/2; w=S*0.058*k
+              d.rectangle([cx-w/2,cy-S*0.36*k,cx+w/2,cy+S*0.36*k],fill=gold)
+              ty=cy-S*0.22*k; tl=S*0.15*k
+              d.rectangle([cx-tl,ty-w/2,cx+tl,ty+w/2],fill=gold)
+              my=cy-S*0.10*k; ml=S*0.25*k
+              d.rectangle([cx-ml,my-w/2,cx+ml,my+w/2],fill=gold)
+              th=math.radians(27); sy=cy+S*0.13*k; sl=S*0.17*k
+              u=(math.cos(th),math.sin(th)); n=(-math.sin(th),math.cos(th))
+              pts=[(cx-sl*u[0]-w/2*n[0],sy-sl*u[1]-w/2*n[1]),(cx+sl*u[0]-w/2*n[0],sy+sl*u[1]-w/2*n[1]),(cx+sl*u[0]+w/2*n[0],sy+sl*u[1]+w/2*n[1]),(cx-sl*u[0]+w/2*n[0],sy-sl*u[1]+w/2*n[1])]
+              d.polygon(pts,fill=gold)
+              return img.resize((size,size),Image.LANCZOS)
+          draw(192).save("icons/icon-192.png")
+          draw(512).save("icons/icon-512.png")
+          draw(512,True).save("icons/maskable-512.png")
+          PY
       - name: Собрать текст на сегодня
         run: python scripts/build_daily.py
       - name: Закоммитить результат
         run: |
           git config user.name "psaltyr-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/latest.json
+          git add data/latest.json icons
           if git diff --cached --quiet; then
             echo "Изменений нет"
           else
-            git commit -m "Ежедневное обновление $(date -u +%F)"
+            git commit -m "Обновление $(date -u +%F): данные и иконки"
             git push
           fi
