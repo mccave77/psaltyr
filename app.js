@@ -498,3 +498,200 @@ document.getElementById("settings-modal").addEventListener("change", (e) => {
 });
 
 updateDaily(false);
+/* ---------- Постраничный режим ---------- */
+let curPage = 0;
+let pageCount = 1;
+
+const KEEP_WITH_NEXT = { "psalm-header": 1, "overtext": 1, "date-line": 1, "kathisma-title": 1, "psalm-range": 1, "slava": 1, "list-header": 1 };
+const HAS_TOP_MARGIN = { "psalm-header": 1, "overtext": 1, "kathisma-title": 1, "list-header": 1 };
+
+function ensureMeasure() {
+  let m = document.getElementById("measure");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "measure";
+    m.setAttribute("aria-hidden", "true");
+    document.body.appendChild(m);
+  }
+  const content = document.getElementById("content");
+  const cs = getComputedStyle(content);
+  m.style.width = Math.max(200, content.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px";
+  m.style.fontSize = cs.fontSize;
+  return m;
+}
+
+function unitClass(u) {
+  let c = u.cls || "";
+  if (u.gap && !HAS_TOP_MARGIN[c]) c = (c ? c + " " : "") + "unit-gap";
+  return c;
+}
+
+function collectUnits(root) {
+  const units = [];
+  for (const el of Array.from(root.children)) {
+    const cls = el.className.replace(/(^|\s)blk(\s|$)/g, " ").trim();
+    if (el.classList.contains("psalm")) {
+      const header = el.querySelector(".psalm-header");
+      const over = el.querySelector(".overtext");
+      if (header) units.push({ cls: "psalm-header", html: header.innerHTML, keep: true, gap: false });
+      if (over) units.push({ cls: "overtext", html: over.innerHTML, keep: true, gap: false });
+      let buf = "";
+      const flush = () => {
+        const t = buf.trim();
+        if (t) units.push({ cls: "p-verse", html: esc(t), keep: false, gap: false });
+        buf = "";
+      };
+      el.childNodes.forEach((n) => {
+        if (n.nodeType === 3) buf += n.nodeValue;
+        else if (n.tagName === "BR") flush();
+        else buf += (n.textContent || "");
+      });
+      flush();
+    } else {
+      const parts = el.innerHTML.split(/<br\s*\/?>/i);
+      parts.forEach((part, i) => {
+        const t = part.trim();
+        if (!t) return;
+        units.push({ cls, html: t, keep: !!KEEP_WITH_NEXT[cls], gap: i === 0 && !HAS_TOP_MARGIN[cls] });
+      });
+    }
+  }
+  return units;
+}
+
+function measureUnits(units, measure) {
+  measure.innerHTML = "";
+  const els = units.map((u) => {
+    const d = document.createElement("div");
+    d.className = unitClass(u);
+    d.innerHTML = u.html;
+    measure.appendChild(d);
+    return d;
+  });
+  units.forEach((u, i) => { u.h = els[i].offsetHeight || 20; });
+  measure.innerHTML = "";
+}
+
+function packUnits(units, pageH) {
+  const pages = [];
+  let cur = [], used = 0;
+  for (const u of units) {
+    if (u.h > pageH - 4) {
+      if (cur.length) { pages.push(cur); cur = []; used = 0; }
+      u.tall = true;
+      pages.push([u]);
+      continue;
+    }
+    if (used > 0 && used + u.h > pageH - 4) {
+      const carry = [];
+      while (cur.length && cur[cur.length - 1].keep) carry.unshift(cur.pop());
+      if (carry.length) {
+        if (cur.length) { pages.push(cur); cur = []; used = 0; }
+        cur = carry;
+        used = carry.reduce((s, x) => s + x.h, 0);
+      } else {
+        pages.push(cur);
+        cur = [];
+        used = 0;
+      }
+    }
+    cur.push(u);
+    used += u.h;
+  }
+  if (cur.length) pages.push(cur);
+  return pages.length ? pages : [[]];
+}
+
+function renderPages(content, pages) {
+  content.innerHTML = "";
+  pages.forEach((units) => {
+    const p = document.createElement("div");
+    p.className = "page" + (units.length === 1 && units[0].tall ? " tall" : "");
+    for (const u of units) {
+      const d = document.createElement("div");
+      d.className = unitClass(u);
+      d.innerHTML = u.html;
+      p.appendChild(d);
+    }
+    content.appendChild(p);
+  });
+}
+
+function showPage(n) {
+  const content = document.getElementById("content");
+  const pages = content.querySelectorAll(".page");
+  if (!pages.length) return;
+  curPage = Math.max(0, Math.min(n, pages.length - 1));
+  pages.forEach((p, i) => p.classList.toggle("active", i === curPage));
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = (curPage + 1) + " / " + pages.length;
+  window.scrollTo({ top: 0 });
+}
+
+function nextPage() { if (curPage < pageCount - 1) showPage(curPage + 1); }
+function prevPage() { if (curPage > 0) showPage(curPage - 1); }
+
+function paginate(reset) {
+  const content = document.getElementById("content");
+  if (!content.children.length) return;
+  if (reset !== false) curPage = 0;
+  const top = content.getBoundingClientRect().top;
+  const pageH = Math.max(180, window.innerHeight - top - 14);
+  content.style.height = pageH + "px";
+  const measure = ensureMeasure();
+  const units = collectUnits(content);
+  measureUnits(units, measure);
+  const pages = packUnits(units, pageH);
+  pageCount = pages.length;
+  renderPages(content, pages);
+  showPage(Math.min(curPage, pageCount - 1));
+}
+
+/* обёртки: после каждой отрисовки и смены шрифта страницы пересобираются */
+(function () {
+  const baseRender = render;
+  render = function (text, dateStr, kathisma, source) {
+    baseRender(text, dateStr, kathisma, source);
+    try {
+      curPage = 0;
+      paginate();
+    } catch (e) { /* если страницы не собрались — остаётся прокрутка */ }
+  };
+  const baseSetFont = setFont;
+  setFont = function (delta) {
+    baseSetFont(delta);
+    try { paginate(false); } catch (e) { /* без пересборки */ }
+  };
+})();
+
+const bPagePrev = document.getElementById("btn-page-prev");
+const bPageNext = document.getElementById("btn-page-next");
+if (bPagePrev) bPagePrev.addEventListener("click", prevPage);
+if (bPageNext) bPageNext.addEventListener("click", nextPage);
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => paginate(false), 150);
+});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => paginate(false)).catch(() => {});
+}
+
+/* перелистывание свайпом влево/вправо */
+let touchX = null, touchY = null, touchOK = false;
+document.addEventListener("touchstart", (e) => {
+  touchOK = !e.target.closest("button, input, textarea, select, .modal");
+  touchX = e.touches[0].clientX;
+  touchY = e.touches[0].clientY;
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (touchX === null || !touchOK) { touchX = null; return; }
+  const dx = e.changedTouches[0].clientX - touchX;
+  const dy = e.changedTouches[0].clientY - touchY;
+  touchX = null;
+  if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+    if (dx < 0) nextPage(); else prevPage();
+  }
+}, { passive: true });
