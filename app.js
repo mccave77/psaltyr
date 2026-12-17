@@ -327,7 +327,7 @@ async function updateDaily(force) {
   if (fresh) {
     saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
     render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
-    setStatus("Данные автообновления от " + (latest.generated_at || "").slice(0, 16).replace("T", " "));
+    let moscow = (latest.generated_at || "").slice(0, 16).replace("T", " ");     try {       moscow = new Date(latest.generated_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });     } catch (e) { /* без поддержки часовых поясов — показываем как есть */ }     setStatus("Данные автообновления от " + moscow);
     return;
   }
 
