@@ -36,6 +36,21 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
+  // главные файлы интерфейса: сначала сеть — свежие правки видны сразу,
+  // при недоступности сети — кэш
+  if (url.pathname.endsWith("/") || /\/(index\.html|app\.js|style\.css)$/.test(url.pathname)) {
+    e.respondWith(
+      fetch(e.request, { cache: "reload" }).then(
+        (r) => {
+          const copy = r.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          return r;
+        },
+        () => caches.match(e.request).then((hit) => hit || fetch(e.request))
+      )
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then((hit) => hit || fetch(e.request))
   );
