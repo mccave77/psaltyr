@@ -35,7 +35,7 @@ header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 1px; }
   margin-left: auto; border: none; background: var(--accent); color: #fff;
   width: 34px; height: 34px; border-radius: 50%; font-size: 17px; cursor: pointer;
 }
-.controls { display: flex; gap: 8px; padding: 8px 16px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; }
 .controls button {
   border: 1px solid #d8d0c2; background: #fff; border-radius: 8px;
   padding: 6px 12px; font-size: 14px; cursor: pointer; color: var(--accent);
@@ -60,7 +60,7 @@ header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 1px; }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 16px; }
 .psalm {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
-  text-align: justify; line-height: 1.75;
+  text-align: left; line-height: 1.75;
 }
 .psalm-header {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
