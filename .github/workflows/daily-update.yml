@@ -51,6 +51,7 @@ jobs:
           draw(512,True).save("icons/maskable-512.png")
           PY
       - name: Собрать текст на сегодня
+        continue-on-error: true
         run: python scripts/build_daily.py
       - name: Закоммитить результат
         run: |
