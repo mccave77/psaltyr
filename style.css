@@ -44,7 +44,7 @@ header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 1px; }
 #content {
   padding: 4px 16px 0;
   font-size: var(--font-size);
-  line-height: 1.55;
+  line-height: 1.42;
   overflow: hidden;
 }
 body.scroll-mode #btn-page-prev,
@@ -61,14 +61,14 @@ select {
 .unit-gap { margin-top: 10px; }
 .p-verse {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
-  line-height: 1.5;
+  line-height: 1.32;
 }
 #measure {
   position: absolute;
   left: -10000px;
   top: 0;
   visibility: hidden;
-  line-height: 1.55;
+  line-height: 1.42;
 }
 #page-indicator {
   align-self: center;
@@ -91,7 +91,7 @@ select {
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
-  text-align: left; line-height: 1.5;
+  text-align: left; line-height: 1.32;
 }
 .psalm-header {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
@@ -108,6 +108,7 @@ select {
 .slava { text-align: center; font-weight: bold; color: #8a1f1f; letter-spacing: .5px; }
 .list-header { color: var(--accent); font-weight: 600; margin: 10px 0 4px; }
 .prayer { font-style: italic; color: #444; margin: 6px 0; }
+.frag-cont { margin: 0; }
 .note { color: var(--muted); font-size: .9em; font-style: italic; }
 
 .modal {
