@@ -695,3 +695,114 @@ document.addEventListener("touchend", (e) => {
     if (dx < 0) nextPage(); else prevPage();
   }
 }, { passive: true });
+/* ---------- Тап по краям + выбор режима чтения (v2) ----------
+   Добавлять в КОНЕЦ app.js. Старый блок «Постраничный режим» не удалять:
+   этот блок доопределяет его функции (последнее объявление выигрывает). */
+
+const LS_PAGER = "psalt_pager";
+let lastRenderArgs = null;
+
+function readingPaged() {
+  return (localStorage.getItem(LS_PAGER) || "paged") !== "scroll";
+}
+
+/* #measure теперь наследует межстрочный интервал контента точно */
+function ensureMeasure() {
+  let m = document.getElementById("measure");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "measure";
+    m.setAttribute("aria-hidden", "true");
+    document.body.appendChild(m);
+  }
+  const content = document.getElementById("content");
+  const cs = getComputedStyle(content);
+  m.style.width = Math.max(200, content.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px";
+  m.style.fontSize = cs.fontSize;
+  m.style.lineHeight = cs.lineHeight;
+  return m;
+}
+
+/* в режиме «прокрутка» страниц нет */
+function paginate(reset) {
+  if (!readingPaged()) return;
+  const content = document.getElementById("content");
+  if (!content.children.length) return;
+  if (reset !== false) curPage = 0;
+  const top = content.getBoundingClientRect().top;
+  const pageH = Math.max(180, window.innerHeight - top - 14);
+  content.style.height = pageH + "px";
+  const measure = ensureMeasure();
+  const units = collectUnits(content);
+  measureUnits(units, measure);
+  const pages = packUnits(units, pageH);
+  pageCount = pages.length;
+  renderPages(content, pages);
+  showPage(Math.min(curPage, pageCount - 1));
+}
+
+/* переключение режима: класс на body + перерисовка последнего текста */
+function applyMode() {
+  document.body.classList.toggle("scroll-mode", !readingPaged());
+  if (!readingPaged()) document.getElementById("content").style.height = "";
+  const a = lastRenderArgs;
+  if (a) { try { render(a[0], a[1], a[2], a[3]); } catch (e) {} }
+}
+
+/* запоминаем последний текст, чтобы переключение режима могло перерисовать его */
+(function () {
+  const renderPrev = render;
+  render = function (text, dateStr, kathisma, source) {
+    lastRenderArgs = [text, dateStr, kathisma, source];
+    if (!readingPaged()) document.getElementById("content").style.height = "";
+    renderPrev(text, dateStr, kathisma, source);
+  };
+})();
+
+/* переключатель в настройках */
+document.getElementById("settings-modal").addEventListener("change", (e) => {
+  if (e.target.id === "reader-mode") {
+    localStorage.setItem(LS_PAGER, e.target.value);
+    applyMode();
+  }
+});
+document.getElementById("btn-settings").addEventListener("click", () => {
+  const sel = document.getElementById("reader-mode");
+  if (sel) sel.value = readingPaged() ? "paged" : "scroll";
+});
+
+document.body.classList.toggle("scroll-mode", !readingPaged());
+
+let resizeTimer2 = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer2);
+  resizeTimer2 = setTimeout(() => { if (readingPaged()) paginate(false); }, 150);
+});
+
+/* перелистывание: тап по правой трети — вперёд, по левой трети — назад,
+   свайп влево/вправо — как раньше. Старые слушатели свайпа гасим,
+   выставляя их переменной touchOK значение false (она в той же области видимости). */
+let tapX = null, tapY = null, tapOK = false;
+document.addEventListener("touchstart", (e) => {
+  touchOK = false;
+  tapOK = !e.target.closest("button, input, textarea, select, .modal, .controls, header, #status-bar");
+  tapX = e.touches[0].clientX;
+  tapY = e.touches[0].clientY;
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (tapX === null || !tapOK) { tapX = null; return; }
+  const dx = e.changedTouches[0].clientX - tapX;
+  const dy = e.changedTouches[0].clientY - tapY;
+  const x = e.changedTouches[0].clientX;
+  tapX = null;
+  if (!readingPaged()) return;
+  if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    const w = window.innerWidth || document.documentElement.clientWidth;
+    if (x > w * 0.66) nextPage();
+    else if (x < w * 0.34) prevPage();
+    return;
+  }
+  if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+    if (dx < 0) nextPage(); else prevPage();
+  }
+}, { passive: true });
