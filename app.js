@@ -483,7 +483,7 @@ function manualFrame(n) {
 
 function setFont(delta) {
   let px = parseInt(localStorage.getItem(LS_FONT) || "18", 10) + delta * 2;
-  px = Math.max(13, Math.min(30, px));
+  px = Math.max(13, Math.min(44, px));
   localStorage.setItem(LS_FONT, String(px));
   document.documentElement.style.setProperty("--font-size", px + "px");
 }
