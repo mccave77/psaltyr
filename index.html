@@ -30,7 +30,6 @@
   <button id="btn-next-k" title="Следующая кафизма">→</button>
   <button id="btn-font-minus">А−</button>
   <button id="btn-font-plus">А+</button>
-  <button id="btn-history">История</button>
   <button id="btn-settings">Настройки</button>
 </div>
 
@@ -59,6 +58,14 @@
         <option value="paged">Постранично</option>
         <option value="scroll">Прокрутка вниз</option>
       </select>
+    </label>
+    <label>Свои имена «О здравии» — по одному в строке или через запятую
+      <textarea id="health-names" rows="4" spellcheck="false" placeholder="Иоанна&#10;Екатерину, бол. Петра"></textarea>
+      <span class="hint">Добавятся в конец блока имён после первой Славы («Александра, бол. Ирину, Димитрия…»)</span>
+    </label>
+    <label>Свои имена «Об упокоении» — по одному в строке или через запятую
+      <textarea id="repose-names" rows="4" spellcheck="false" placeholder="Николая&#10;Елены"></textarea>
+      <span class="hint">Добавятся в конец блока имён «Виктора, Михаила, Валентину»</span>
     </label>
     <label>Кафизма вручную (1–20) — если связь пропала
       <div style="display:flex;gap:8px">
