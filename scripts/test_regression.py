@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Регрессионные проверки стабильности сборки «Псалтирь».
+
+Запуск из корня репозитория:  python3 scripts/test_regression.py
+В CI — .github/workflows/regression.yml (push в main + вручную).
+Код возврата 0 — все проверки пройдены.
+"""
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
+
+FAILED = []
+
+
+def check(name, cond, detail=""):
+    if cond:
+        print(f"  OK   {name}")
+    else:
+        FAILED.append(name)
+        print(f"  FAIL {name} {(' — ' + detail) if detail else ''}")
+
+
+def read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def has_node():
+    try:
+        return subprocess.run(["node", "--version"], capture_output=True, text=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+app = read("app.js")
+html = read("index.html")
+css = read("style.css")
+
+print("== 1. Синтаксис ==")
+if has_node():
+    r = subprocess.run(["node", "--check", "app.js"], capture_output=True, text=True)
+    check("node --check app.js", r.returncode == 0, r.stderr.strip()[:200])
+else:
+    print("  SKIP node недоступен")
+r = subprocess.run([sys.executable, "-m", "py_compile", "scripts/build_daily.py"], capture_output=True, text=True)
+check("py_compile scripts/build_daily.py", r.returncode == 0, r.stderr.strip()[:200])
+
+print("== 2. Логика имён из v6 не потеряна ==")
+for tok in ('const lineDiv', 'let inNamesList', 'const STOP_RE', '"blk names"', 'inNamesList ? "blk names"'):
+    check(f'app.js содержит {tok!r}', tok in app)
+
+print("== 3. Карты надписаний ==")
+m = re.search(r"const PS_OVERLINE_LINES = (\{[^;]*\});", app, re.S)
+over = {}
+if m:
+    try:
+        over = ast.literal_eval(m.group(1))
+    except Exception:
+        pass
+check("PS_OVERLINE_LINES найдена", bool(over))
+check("в PS_OVERLINE_LINES ровно 66 псалмов", len(over) == 66, f"факт {len(over)}")
+m2 = re.search(r"const PS_OVERLINE_INLINE = (\{[^;]*\});", app, re.S)
+inline = {}
+if m2:
+    try:
+        inline = ast.literal_eval(m2.group(1))
+    except Exception:
+        pass
+check("PS_OVERLINE_INLINE найдена", bool(inline))
+check("PS_OVERLINE_INLINE — псалмы 42, 70, 104", set(map(str, inline.keys())) == {"42", "70", "104"}, str(list(inline.keys())))
+
+print("== 4. Проверка сайта храма (v7) ==")
+for tok in ("function isFreshStatus", "function showSiteAlert", "function clearSiteAlert", "data/status.json", "(v7)"):
+    check(f'app.js содержит {tok!r}', tok in app)
+
+print("== 5. Связка app.js ↔ index.html ==")
+html_ids = set(re.findall(r'id="([^"]+)"', html))
+js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
+missing = sorted(js_ids - html_ids - {"site-alert"})  # site-alert создаётся в JS
+check("все getElementById есть в index.html", not missing, str(missing))
+for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
+            "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
+            "btn-page-prev", "btn-page-next", "btn-kath-start", "btn-prev-k", "btn-next-k",
+            "history-list", "reader-input", "proxy-input", "reader-mode", "health-names", "repose-names",
+            "manual-kathisma", "btn-manual"):
+    check(f'index.html содержит id="{tid}"', tid in html_ids)
+
+print("== 6. style.css ==")
+for tok in (".topbar {", "#exp-controls {", "#exp-controls.shown", ".blk > .ln {", ".names {", "PonomarUnicode", ".overtext"):
+    check(f'style.css содержит {tok!r}', tok in css)
+check("старый блок header из style.css удалён", re.search(r"^header \{", css, re.M) is None)
+check("старый блок .controls удалён", ".controls {" not in css)
+
+print("== 7. Данные псалмов согласованы с картами (node) ==")
+if has_node() and os.path.exists("slavonic.js"):
+    node_js = r'''
+const fs = require("fs"), vm = require("vm");
+const app = fs.readFileSync("app.js", "utf8");
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync("slavonic.js", "utf8") + "\nthis.__sl = SLAVONIC_PSLMS;", ctx);
+const PSLMS = ctx.__sl;
+let byPsalm = {};
+for (const k of Object.keys(PSLMS)) {
+  const v = PSLMS[k];
+  if (Array.isArray(v)) byPsalm[k] = v;
+  else for (const n of Object.keys(v)) byPsalm[n] = v[n];
+}
+const over = eval("(" + app.match(/const PS_OVERLINE_LINES = (\{[^;]*\});/s)[1] + ")");
+const inline = eval("(" + app.match(/const PS_OVERLINE_INLINE = (\{[^;]*\});/s)[1] + ")");
+const VERSE_RE = eval(app.match(/const VERSE_RE = (\/.+\/);/)[1]);
+const errs = [];
+const psalms = Object.keys(byPsalm);
+if (psalms.length !== 150) errs.push("псалмов в slavonic.js: " + psalms.length + ", ожидается 150");
+const NO_OVER = new Set([1,2,10,13,14,24,25,27,34,36,97,98,100,102,109,140]);
+for (const k of psalms) {
+  const n = Number(k), data = byPsalm[k];
+  if (!Array.isArray(data)) { errs.push(`пс. ${k}: данные не массив`); continue; }
+  const zero = data.find(d => d[0] === 0);
+  if (over[n]) {
+    const kk = over[n];
+    for (let i = 1; i <= kk; i++) {
+      const line = data.find(d => d[0] === i);
+      if (!line) errs.push(`пс. ${n}: нет строки ${i} надписания`);
+      else if (VERSE_RE.test(line[1])) errs.push(`пс. ${n}: строка ${i} похожа на стих, а должна быть надписанием`);
+    }
+    const nxt = data.find(d => d[0] === kk + 1);
+    if (!nxt || !nxt[1]) errs.push(`пс. ${n}: нет строки ${kk + 1} (первый стих)`);
+  } else if (inline[String(n)]) {
+    const l1 = data.find(d => d[0] === 1);
+    if (!l1 || !l1[1].startsWith(inline[String(n)])) errs.push(`пс. ${n}: строка 1 не начинается с надписания`);
+    const rest = l1 ? l1[1].slice(inline[String(n)].length).trim() : "";
+    if (!rest) errs.push(`пс. ${n}: после надписания нет стиха`);
+  } else if (!NO_OVER.has(n) && (!zero || !zero[1])) {
+    errs.push(`пс. ${n}: надписания нет ни в строке 0, ни в картах`);
+  }
+}
+if (errs.length) { console.log("ОШИБКИ КАРТ:"); errs.slice(0, 25).forEach(e => console.log("  " + e)); process.exit(1); }
+console.log("  OK   карты надписаний согласованы со всеми 150 псалмами");
+'''
+    with open("_reg_data_check.js", "w", encoding="utf-8") as f:
+        f.write(node_js)
+    r = subprocess.run(["node", "_reg_data_check.js"], capture_output=True, text=True)
+    ok = r.returncode == 0
+    check("карты надписаний ↔ slavonic.js", ok, r.stdout.strip().split("\n")[1][:120] if not ok and "\n" in r.stdout else r.stderr.strip()[:120] or r.stdout.strip()[:120])
+    os.remove("_reg_data_check.js")
+else:
+    print("  SKIP")
+
+print("== 8. data/latest.json ==")
+if os.path.exists("data/latest.json"):
+    with open("data/latest.json", encoding="utf-8") as f:
+        lj = json.load(f)
+    for f_ in ("generated_at", "date", "kathisma", "text"):
+        check(f"latest.json: поле {f_}", f_ in lj and lj[f_])
+    check("latest.json: текст непустой", len(lj.get("text", "")) > 500)
+    nonempty = [l for l in lj["text"].split("\n") if l.strip()]
+    if nonempty:
+        check("latest.json: нет строки с датой в тексте",
+              not re.match(r"^(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),", nonempty[0]),
+              nonempty[0][:60])
+        check("latest.json: нет строки «Кафизма …» в тексте", not any(l.startswith("Кафизма ") for l in nonempty[:5]))
+    psnums = [int(x) for x in re.findall(r"^Псаломъ (\d+)\s*$", lj["text"], re.M)]
+    m3 = re.search(r"const KATHISMA_PSLMS = (\{[^;]*\});", app, re.S)
+    if m3:
+        try:
+            kath_map = ast.literal_eval(m3.group(1))
+            lo, hi = kath_map[int(lj["kathisma"])]
+            check(f"latest.json: псалмы соответствуют кафизме {lj['kathisma']}",
+                  psnums == list(range(lo, hi + 1)), f"в тексте: {psnums}")
+        except Exception as e:
+            print(f"  SKIP сверка псалмов: {e}")
+else:
+    print("  SKIP нет data/latest.json")
+
+print("== 9. data/status.json ==")
+if os.path.exists("data/status.json"):
+    with open("data/status.json", encoding="utf-8") as f:
+        st = json.load(f)
+    check("status.json: статус из допустимых", st.get("status") in ("ok", "site_changed", "site_unreachable"),
+          str(st.get("status")))
+    try:
+        import datetime
+        datetime.datetime.fromisoformat(st.get("checked_at", "").replace("Z", "+00:00"))
+        check("status.json: checked_at — ISO-дата", True)
+    except Exception:
+        check("status.json: checked_at — ISO-дата", False, str(st.get("checked_at")))
+else:
+    print("  SKIP нет data/status.json")
+
+print("== 10. scripts/build_daily.py ==")
+bd = read("scripts/build_daily.py")
+check("build_daily.py: метка «ПРОПУСК»", "ПРОПУСК" in bd)
+check("build_daily.py: write_status → status.json", "write_status" in bd)
+check("build_daily.py: классы SiteProblem/FetchError", "class SiteProblem" in bd and "class FetchError" in bd)
+check("build_daily.py: дата не пишется в текст сборки", "out = [date_str," not in bd)
+
+print()
+if FAILED:
+    print(f"ПРОВАЛЕНО ПРОВЕРОК: {len(FAILED)}")
+    for f in FAILED:
+        print(" - " + f)
+    sys.exit(1)
+print("ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ")

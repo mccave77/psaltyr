@@ -337,9 +337,8 @@ def build():
                 continue
         result.append(b)
 
-    out = [date_str,
-           f"Кафизма {KATHISMA_WORDS[kathisma]}",
-           f"(псалмы {', '.join(str(x) for x in range(lo, hi + 1))})", ""]
+    # дата и название кафизмы теперь только в верхней строке приложения — в текст не пишем
+    out = []
     # списки и молитвы уже в каркасе сайта — дубли не вставляем
     for b in result:
         out.extend(b)
