@@ -1,6 +1,4 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
+<!DOCTYPE html><html lang="ru" style="--font-size: 18px;"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#1e3a5f">
@@ -11,28 +9,28 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Псалтирь</h1>
-  <div id="date-line">…</div>
-  <div id="kathisma-line">…</div>
-</header>
-
-<div id="status-bar">
-  <span id="status-text">Загрузка…</span>
-  <button id="btn-update" title="Обновить">⟳</button>
+<div id="topbar" class="topbar">
+  <div class="tb-info"><span id="date-line">…</span><span id="kathisma-line">…</span></div>
+  <div class="tb-actions">
+    <span id="page-indicator" title="Тап — в начало">—</span>
+    <button id="btn-update" title="Обновить">⟳</button>
+    <button id="btn-font-minus" title="Мельче">А−</button>
+    <button id="btn-font-plus" title="Крупнее">А+</button>
+    <button id="btn-settings" title="Настройки">⚙</button>
+  </div>
 </div>
 
-<div class="controls">
-  <button id="btn-page-prev" title="Предыдущая страница">‹</button>
-  <span id="page-indicator">—</span>
-  <button id="btn-page-next" title="Следующая страница">›</button>
-  <button id="btn-kath-start" title="В начало кафизмы">В начало</button>
-  <button id="btn-prev-k" title="Предыдущая кафизма">←</button>
-  <button id="btn-next-k" title="Следующая кафизма">→</button>
-  <button id="btn-font-minus">А−</button>
-  <button id="btn-font-plus">А+</button>
-  <button id="btn-settings">Настройки</button>
+<div id="exp-controls">
+  <button id="btn-page-prev" title="Предыдущая страница">‹ Пред.</button>
+  <button id="btn-page-next" title="Следующая страница">След. ›</button>
+  <button id="btn-kath-start" title="В начало кафизмы">⤒ В начало</button>
+  <button id="btn-prev-k" title="Предыдущая кафизма">← Каф.</button>
+  <button id="btn-next-k" title="Следующая кафизма">Каф. →</button>
+  <button id="btn-history" title="История чтения">🕘 История</button>
+  <span id="psalm-range-line"></span>
 </div>
+
+<div id="status-bar"><span id="status-text">Загрузка…</span></div>
 
 <main id="content">Текст появится здесь.</main>
 
@@ -61,11 +59,13 @@
       </select>
     </label>
     <label>Свои имена «О здравии» — по одному в строке или через запятую
-      <textarea id="health-names" rows="4" spellcheck="false" placeholder="Иоанна&#10;Екатерину, бол. Петра"></textarea>
+      <textarea id="health-names" rows="4" spellcheck="false" placeholder="Иоанна
+Екатерину, бол. Петра"></textarea>
       <span class="hint">Добавятся в конец блока имён после первой Славы («Александра, бол. Ирину, Димитрия…»)</span>
     </label>
     <label>Свои имена «Об упокоении» — по одному в строке или через запятую
-      <textarea id="repose-names" rows="4" spellcheck="false" placeholder="Николая&#10;Елены"></textarea>
+      <textarea id="repose-names" rows="4" spellcheck="false" placeholder="Николая
+Елены"></textarea>
       <span class="hint">Добавятся в конец блока имён «Виктора, Михаила, Валентину»</span>
     </label>
     <label>Кафизма вручную (1–20) — если связь пропала
@@ -85,5 +85,6 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 </script>
-</body>
-</html>
+
+
+</body></html>

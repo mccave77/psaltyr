@@ -443,11 +443,22 @@ const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начи�
 let inNamesList = false;
 const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив)/;
 const lineDiv = (l) => '<div class="ln">' + esc(l) + "</div>";
+
+function shortDate(s) {
+  const W = { "Понедельник": "Пн", "Вторник": "Вт", "Среда": "Ср", "Четверг": "Чт", "Пятница": "Пт", "Суббота": "Сб", "Воскресенье": "Вс" };
+  const M = { "января": "01", "февраля": "02", "марта": "03", "апреля": "04", "мая": "05", "июня": "06", "июля": "07", "августа": "08", "сентября": "09", "октября": "10", "ноября": "11", "декабря": "12" };
+  const m = s.match(/^(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),\s*(\d{1,2})\s+(\S+)\s*(\d{4})?/);
+  if (!m || !M[m[3]]) return s;
+  return W[m[1]] + ", " + m[2] + "." + M[m[3]];
+}
+
 function render(text, dateStr, kathisma, source) {
-  document.getElementById("date-line").textContent = dateStr || "Дата недоступна";
-  document.getElementById("kathisma-line").textContent =
-    "Кафизма " + (KATHISMA_WORDS[kathisma] || kathisma) +
-    (KATHISMA_PSLMS[kathisma] ? " (псалмы " + KATHISMA_PSLMS[kathisma][0] + "–" + KATHISMA_PSLMS[kathisma][1] + ")" : "");
+  document.getElementById("date-line").textContent = dateStr ? shortDate(dateStr) : "";
+  document.getElementById("kathisma-line").textContent = kathisma
+    ? ((dateStr ? "· " : "") + "Кафизма " + kathisma) : "";
+  const pr = document.getElementById("psalm-range-line");
+  if (pr) pr.textContent = KATHISMA_PSLMS[kathisma]
+    ? "Псалмы " + KATHISMA_PSLMS[kathisma][0] + "–" + KATHISMA_PSLMS[kathisma][1] : "";
   if (kathisma) curKath = kathisma;
   const c = document.getElementById("content");
   c.innerHTML = "";
@@ -456,14 +467,21 @@ function render(text, dateStr, kathisma, source) {
   for (const block of text.split("\n\n")) {
     const lines = block.split("\n");
     if (!headDone) {
-      // шапка: дата / название кафизмы / список псалмов — отдельными строками
-      ["date-line", "kathisma-title", "psalm-range"].forEach((cls, i) => {
-        if (i >= lines.length) return;
+      // шапка: дата / кафизма / список псалмов — только если они есть в данных
+      if (lines[0] && /^(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),/.test(lines[0])) {
+        ["date-line", "kathisma-title", "psalm-range"].forEach((cls, i) => {
+          if (i >= lines.length) return;
+          const d = document.createElement("div");
+          d.className = "blk " + cls;
+          d.textContent = lines[i];
+          c.appendChild(d);
+        });
+      } else {
         const d = document.createElement("div");
-        d.className = "blk " + cls;
-        d.textContent = lines[i];
+        d.className = "blk";
+        d.innerHTML = lines.map(lineDiv).join("");
         c.appendChild(d);
-      });
+      }
       headDone = true;
       continue;
     }
@@ -508,7 +526,21 @@ function render(text, dateStr, kathisma, source) {
   window.scrollTo({ top: 0 });
 }
 
-function setStatus(msg) { document.getElementById("status-text").textContent = msg; }
+let statusTimer = null;
+function setStatus(msg) {
+  const bar = document.getElementById("status-bar");
+  const t = document.getElementById("status-text");
+  if (!bar || !t) return;
+  t.textContent = msg || "";
+  if (msg) {
+    bar.classList.add("shown");
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => bar.classList.remove("shown"), 6000);
+  } else {
+    bar.classList.remove("shown");
+    clearTimeout(statusTimer);
+  }
+}
 
 /* ---------- Предупреждение об изменении сайта храма (v7) ---------- */
 function isFreshStatus(st) {
@@ -821,6 +853,28 @@ const bPageNext = document.getElementById("btn-page-next");
 if (bPagePrev) bPagePrev.addEventListener("click", prevPage);
 if (bPageNext) bPageNext.addEventListener("click", nextPage);
 
+/* дополнительное управление: скрытая панель, показывается тапом по центру текста */
+const expBar = document.getElementById("exp-controls");
+let expTimer = null;
+function showExpControls() {
+  if (!expBar) return;
+  expBar.classList.add("shown");
+  clearTimeout(expTimer);
+  expTimer = setTimeout(() => expBar.classList.remove("shown"), 3500);
+}
+function toggleExpControls() {
+  if (!expBar) return;
+  if (expBar.classList.contains("shown")) {
+    expBar.classList.remove("shown");
+    clearTimeout(expTimer);
+  } else showExpControls();
+}
+const piTap = document.getElementById("page-indicator");
+if (piTap) piTap.addEventListener("click", () => {
+  if (readingPaged()) showPage(0);
+  else window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
 const bKathStart = document.getElementById("btn-kath-start");
 if (bKathStart) bKathStart.addEventListener("click", () => {
   if (readingPaged()) showPage(0);
@@ -845,7 +899,7 @@ document.body.classList.toggle("scroll-mode", !readingPaged());
    свайп влево/вправо — как раньше */
 let tapX = null, tapY = null, tapOK = false;
 document.addEventListener("touchstart", (e) => {
-  tapOK = !e.target.closest("button, input, textarea, select, .modal, .controls, header, #status-bar");
+  tapOK = e.target.closest ? !e.target.closest("button, input, textarea, select, .modal, .topbar, #exp-controls, #status-bar") : true;
   tapX = e.touches[0].clientX;
   tapY = e.touches[0].clientY;
 }, { passive: true });
@@ -855,13 +909,18 @@ document.addEventListener("touchend", (e) => {
   const dy = e.changedTouches[0].clientY - tapY;
   const x = e.changedTouches[0].clientX;
   tapX = null;
-  if (!readingPaged()) return;
   if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-    const w = window.innerWidth || document.documentElement.clientWidth;
-    if (x > w * 0.66) nextPage();
-    else if (x < w * 0.34) prevPage();
+    if (readingPaged()) {
+      const w = window.innerWidth || document.documentElement.clientWidth;
+      if (x > w * 0.66) nextPage();
+      else if (x < w * 0.34) prevPage();
+      else toggleExpControls(); // тап по центру текста — показать/скрыть доп. управление
+      return;
+    }
+    toggleExpControls(); // в режиме прокрутки тап по тексту — только панель
     return;
   }
+  if (!readingPaged()) return;
   if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
     if (dx < 0) nextPage(); else prevPage();
   }
