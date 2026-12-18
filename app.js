@@ -296,64 +296,79 @@ async function fetchViaProxies(url, timeoutMs) {
 }
 
 /* ---------- Обновление дня ---------- */
+const WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня",
+                    "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+function moscowDateStr() {
+  // «Пятница, 18 декабря 2026 г.» — в формате расписания сайта храма
+  const d = new Date(Date.now() + (180 + new Date().getTimezoneOffset()) * 60000);
+  return WEEKDAYS[(d.getUTCDay() + 6) % 7] + ", " + d.getUTCDate() + " " +
+         MONTHS_GEN[d.getUTCMonth()] + " " + d.getUTCFullYear() + " г.";
+}
+
 async function updateDaily(force) {
   const settings = getSettings();
-  setStatus("Обновляю данные с сайта храма…");
+  const todayStr = moscowDateStr();
 
-  // 1) автообновлённый файл (если ведётся)
+  // 1) автообновлённый файл — всегда первым, без прокси
   let latest = null;
   try {
     const r = await fetch("data/latest.json", { cache: "no-store" });
     if (r.ok) latest = await r.json();
   } catch (e) { /* нет файла — норм */ }
 
-  const fresh = latest && latest.text && (Date.now() - new Date(latest.generated_at).getTime() < 20 * 3600 * 1000);
+  if (latest && latest.text && latest.date === todayStr) {
+    saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
+    render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
+    let moscow = (latest.generated_at || "").slice(0, 16).replace("T", " ");
+    try {
+      moscow = new Date(latest.generated_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    } catch (e) { /* показываем как есть */ }
+    setStatus("Данные на сегодня (" + todayStr + "), собраны " + moscow + " МСК");
+    return;
+  }
 
-  // 2) живая загрузка через прокси
-  if (!fresh || force) {
-    setStatus("Пробую прямую загрузку через прокси…");
-    const mainHtml = await fetchViaProxies(HRAM_MAIN);
-    if (mainHtml) {
-      const { date, kathisma } = parseMainPage(mainHtml, settings.reader);
-      if (kathisma) {
-        const kHtml = await fetchViaProxies(HRAM_KATH + kathisma);
-        if (kHtml) {
-          const blocks = stripToBlocks(kHtml);
-          const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
-          const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
-          const content = blocks.slice(s, e > s ? e : undefined);
-          const lists = findListBlocks(content);
-          localStorage.setItem(LS_LISTS + kathisma, JSON.stringify(lists));
-          const text = buildTextFromParts(kathisma, content, date);
-          saveToday({ date, kathisma, text, source: "сайт храма (через прокси)", ts: Date.now() });
-          render(text, date, kathisma, "напрямую с сайта");
-          setStatus("Обновлено: " + (date || "данные сайта"));
-          return;
-        }
+  // 2) свежего файла нет — сначала показываем сохранённое, потом пробуем сайт храма через прокси
+  const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
+  if (cached && cached.text) {
+    render(cached.text, cached.date, cached.kathisma, "кэш");
+    setStatus("Показано сохранённое чтение; пробую обновить с сайта храма…");
+  } else {
+    setStatus("Обновляю данные с сайта храма…");
+  }
+  const mainHtml = await fetchViaProxies(HRAM_MAIN, 12000);
+  if (mainHtml) {
+    const { date, kathisma } = parseMainPage(mainHtml, settings.reader);
+    if (kathisma) {
+      const kHtml = await fetchViaProxies(HRAM_KATH + kathisma, 12000);
+      if (kHtml) {
+        const blocks = stripToBlocks(kHtml);
+        const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
+        const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
+        const content = blocks.slice(s, e > s ? e : undefined);
+        const lists = findListBlocks(content);
+        localStorage.setItem(LS_LISTS + kathisma, JSON.stringify(lists));
+        const text = buildTextFromParts(kathisma, content, date);
+        saveToday({ date, kathisma, text, source: "сайт храма (через прокси)", ts: Date.now() });
+        render(text, date, kathisma, "напрямую с сайта");
+        setStatus("Обновлено с сайта храма: " + (date || todayStr));
+        return;
       }
     }
   }
 
-  // 3) свежий файл автообновления
-  if (fresh) {
-    saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
-    render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
-    let moscow = (latest.generated_at || "").slice(0, 16).replace("T", " ");     try {       moscow = new Date(latest.generated_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });     } catch (e) { /* без поддержки часовых поясов — показываем как есть */ }     setStatus("Данные автообновления от " + moscow);
-    return;
-  }
-
-  // 4) вчерашний кэш
-  const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
-  if (cached && !force) {
+  // 3) прокси не помогли — сохранённые данные не трогаем
+  if (cached && cached.text) {
     render(cached.text, cached.date, cached.kathisma, "кэш от " + new Date(cached.ts).toLocaleString("ru-RU"));
-    setStatus("Нет связи — показан кэш. Можно выбрать кафизму вручную в настройках.");
+    setStatus("Сайт храма недоступен — показано чтение «" + (cached.date || "без даты") + "». Повторите обновление позже.");
     return;
   }
 
-  // 5) офлайн без списков
+  // 4) и кэша нет — офлайн-каркас без списков
   setStatus("Нет связи с сайтом храма. Псалмы показаны без списков имён.");
   const n = (latest && latest.kathisma) || (cached && cached.kathisma) || 1;
-  render(frameOnlyPsalms(n), "", n, "офлайн");
+  render(frameOnlyPsalms(n), latest ? latest.date : "", n, "офлайн");
 }
 
 function saveToday(entry) {
@@ -395,12 +410,13 @@ function render(text, dateStr, kathisma, source) {
     const t = lines.join(" ");
     if (/^Псаломъ (\d+)$/.test(lines[0])) {
       div.className = "blk psalm";
-      let inner = '<div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
+      let inner = '<div class="psalm-top"><div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
       let verses = lines.slice(1);
       if (verses.length && !VERSE_RE.test(verses[0])) {
         inner += '<div class="overtext">' + esc(verses[0]) + "</div>";
         verses = verses.slice(1);
       }
+      inner += "</div>";
       inner += verses.map(esc).join("<br>");
       div.innerHTML = inner;
     } else {
@@ -514,20 +530,21 @@ document.getElementById("settings-modal").addEventListener("change", (e) => {
   if (e.target.id === "repose-names") localStorage.setItem(LS_NAMES_REPOSE, e.target.value.trim());
 });
 
-updateDaily(false);
 
 /* ============================================================
-   Постраничный режим, режим чтения, тапы и свои имена (v3)
+   Постраничный режим (CSS-колонки), режим чтения, тапы и свои имена (v5)
    ============================================================ */
 const LS_PAGER = "psalt_pager";
 const LS_NAMES_HEALTH = "psalt_names_health";
 const LS_NAMES_REPOSE = "psalt_names_repose";
 let curPage = 0;
 let pageCount = 1;
-let lastRenderArgs = null;
+let lastRenderArgs = null;  // [text, dateStr, kathisma, source] — исходный текст
+let lastInjected = null;    // текст с добавленными своими именами
+let columnsOK = true;       // поддержка column-fill:auto у браузера
 
 function readingPaged() {
-  return (localStorage.getItem(LS_PAGER) || "paged") !== "scroll";
+  return columnsOK && (localStorage.getItem(LS_PAGER) || "paged") !== "scroll";
 }
 
 /* ---------- Свои имена из настроек ---------- */
@@ -571,223 +588,113 @@ function injectNames(raw) {
   return text;
 }
 
-/* ---------- Измерение и разбиение на страницы ---------- */
-const KEEP_WITH_NEXT = { "psalm-header": 1, "date-line": 1, "kathisma-title": 1, "psalm-range": 1, "slava": 1, "list-header": 1 };
-const HAS_TOP_MARGIN = { "psalm-header": 1, "kathisma-title": 1, "list-header": 1 };
-const FRAG_MIN = 140;  // строки длиннее режутся на части
-const FRAG_MAX = 130;  // максимальная длина куска
+/* ---------- Постраничный режим на CSS-колонках ---------- */
+const baseRender = render;
 
-function ensureMeasure() {
-  let m = document.getElementById("measure");
-  if (!m) {
-    m = document.createElement("div");
-    m.id = "measure";
-    m.setAttribute("aria-hidden", "true");
-    document.body.appendChild(m);
-  }
-  const content = document.getElementById("content");
+function contentInner(content) {
   const cs = getComputedStyle(content);
-  m.style.width = Math.max(200, content.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px";
-  m.style.fontSize = cs.fontSize;
-  m.style.lineHeight = cs.lineHeight;
-  return m;
+  return Math.max(200,
+    content.clientWidth - parseFloat(cs.paddingLeft || "0") - parseFloat(cs.paddingRight || "0"));
 }
 
-function unitClass(u) {
-  let c = u.cls || "";
-  if (u.gap && !HAS_TOP_MARGIN[c]) c = (c ? c + " " : "") + "unit-gap";
-  return c;
+function clearColumnStyles(content) {
+  content.style.height = "";
+  content.style.columnWidth = "";
+  content.style.columnGap = "";
+  content.style.columnFill = "";
 }
 
-/* Длинные абзацы (молитвы, тропари) режем по границам предложений и запятых,
-   чтобы страница заполнялась до конца и следующий блок начинался сразу на ней. */
-function splitParagraph(t) {
-  const out = [];
-  const push = (s) => { s = s.trim(); if (s) out.push(s); };
-  if (!t) return out;
-  const sentences = t.match(/[^.!?…]+[.!?…]+(?:["»”']|\))*|[^.!?…]+$/g) || [t];
-  let buf = "";
-  for (let i = 0; i < sentences.length; i++) {
-    const s = sentences[i];
-    if (s.length > FRAG_MAX) {
-      if (buf.trim()) { push(buf); buf = ""; }
-      const parts = s.split(/([:;,])\s+/);
-      let b = "";
-      for (let k = 0; k < parts.length; k += 2) {
-        const chunk = parts[k] + (parts[k + 1] ? parts[k + 1] + " " : "");
-        if (b && b.length + chunk.length > FRAG_MAX) { push(b); b = ""; }
-        b += chunk;
-      }
-      if (b.trim()) push(b);
-    } else {
-      if (buf && buf.length + s.length > FRAG_MAX) { push(buf); buf = ""; }
-      buf += (buf ? " " : "") + s;
-    }
+function updateIndicator() {
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = readingPaged() ? ((curPage + 1) + " / " + pageCount) : "—";
+}
+
+/* меряем и раскладываем контент на колонки-страницы */
+function paginateCore() {
+  if (!readingPaged()) return;
+  const content = document.getElementById("content");
+  window.scrollTo(0, 0);
+  const top = content.getBoundingClientRect().top;
+  // высоту задаём ДО замера ширины: иначе появление скроллбара у тела
+  // меняет ширину и ломает подсчёт страниц
+  content.style.height = Math.max(180, window.innerHeight - top - 14) + "px";
+  const inner = contentInner(content);
+  content.style.columnWidth = inner + "px";
+  content.style.columnGap = "32px";
+  content.style.columnFill = "auto";
+  // если колонки не работают (контент уходит вниз, а не вправо) — режим прокрутки
+  const works = content.scrollWidth > inner + 4 ||
+                content.scrollHeight <= content.clientHeight + 8;
+  if (!works) {
+    columnsOK = false;
+    document.body.classList.add("scroll-mode");
+    clearColumnStyles(content);
+    updateIndicator();
+    return;
   }
-  if (buf.trim()) push(buf);
-  return out;
+  const step = inner + 32;
+  pageCount = Math.max(1, Math.round((content.scrollWidth + 32) / step));
+  showPage(curPage);
 }
 
-function collectUnits(root) {
-  const units = [];
-  for (const el of Array.from(root.children)) {
-    const cls = el.className.replace(/(^|\s)blk(\s|$)/g, " ").trim();
-    if (el.classList.contains("psalm")) {
-      const header = el.querySelector(".psalm-header");
-      const over = el.querySelector(".overtext");
-      if (header) units.push({ cls: "psalm-header", html: header.innerHTML, keep: true, gap: false });
-      if (over) units.push({ cls: "overtext", html: over.innerHTML, keep: true, gap: false });
-      let buf = "";
-      const flush = () => {
-        const t = buf.trim();
-        buf = "";
-        if (!t) return;
-        const pieces = t.length > FRAG_MIN ? splitParagraph(t) : [t];
-        for (const p of pieces) units.push({ cls: "p-verse", html: esc(p), keep: false, gap: false });
-      };
-      el.childNodes.forEach((n) => {
-        if (n.nodeType === 3) buf += n.nodeValue;
-        else if (n.tagName === "BR") flush();
-        else if (n.classList && (n.classList.contains("psalm-header") || n.classList.contains("overtext"))) {
-          /* заголовок и надписание уже выведены отдельными единицами — в стих не попадают */
-        } else buf += (n.textContent || "");
-      });
-      flush();
-    } else {
-      const parts = el.innerHTML.split(/<br\s*\/?>/i);
-      let first = true;
-      for (const part of parts) {
-        const t = part.trim();
-        if (!t) continue;
-        const pieces = t.length > FRAG_MIN ? splitParagraph(t) : [t];
-        for (let pi = 0; pi < pieces.length; pi++) {
-          let c = cls;
-          if (pi > 0) c = (c ? c + " " : "") + "frag-cont";
-          units.push({
-            cls: c,
-            html: esc(pieces[pi]),
-            keep: pieces.length === 1 && !!KEEP_WITH_NEXT[cls],
-            gap: first && pi === 0 && !HAS_TOP_MARGIN[cls],
-          });
-        }
-        first = false;
-      }
-    }
+/* переразбивка всегда строит контент заново из исходного текста —
+   иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
+function paginate(reset) {
+  if (!readingPaged()) {
+    clearColumnStyles(document.getElementById("content"));
+    return;
   }
-  return units;
-}
-
-function measureUnits(units, measure) {
-  measure.innerHTML = "";
-  const els = units.map((u) => {
-    const d = document.createElement("div");
-    d.className = unitClass(u);
-    d.innerHTML = u.html;
-    measure.appendChild(d);
-    return d;
-  });
-  units.forEach((u, i) => { u.h = els[i].offsetHeight || 20; });
-  measure.innerHTML = "";
-}
-
-function packUnits(units, pageH) {
-  const pages = [];
-  let cur = [], used = 0;
-  for (const u of units) {
-    if (u.h > pageH - 4) {
-      if (cur.length) { pages.push(cur); cur = []; used = 0; }
-      u.tall = true;
-      pages.push([u]);
-      continue;
-    }
-    if (used > 0 && used + u.h > pageH - 4) {
-      const carry = [];
-      while (cur.length && cur[cur.length - 1].keep) carry.unshift(cur.pop());
-      if (carry.length) {
-        if (cur.length) { pages.push(cur); cur = []; used = 0; }
-        cur = carry;
-        used = carry.reduce((s, x) => s + x.h, 0);
-      } else {
-        pages.push(cur);
-        cur = [];
-        used = 0;
-      }
-    }
-    cur.push(u);
-    used += u.h;
-  }
-  if (cur.length) pages.push(cur);
-  return pages.length ? pages : [[]];
-}
-
-function renderPages(content, pages) {
-  content.innerHTML = "";
-  pages.forEach((units) => {
-    const p = document.createElement("div");
-    p.className = "page" + (units.length === 1 && units[0].tall ? " tall" : "");
-    for (const u of units) {
-      const d = document.createElement("div");
-      d.className = unitClass(u);
-      d.innerHTML = u.html;
-      p.appendChild(d);
-    }
-    content.appendChild(p);
-  });
+  if (!lastInjected) return;
+  baseRender(lastInjected, lastRenderArgs[1], lastRenderArgs[2], lastRenderArgs[3]);
+  if (reset !== false) curPage = 0;
+  paginateCore();
 }
 
 function showPage(n) {
   const content = document.getElementById("content");
-  const pages = content.querySelectorAll(".page");
-  if (!pages.length) return;
-  curPage = Math.max(0, Math.min(n, pages.length - 1));
-  pages.forEach((p, i) => p.classList.toggle("active", i === curPage));
-  const pi = document.getElementById("page-indicator");
-  if (pi) pi.textContent = (curPage + 1) + " / " + pages.length;
+  if (readingPaged()) {
+    curPage = Math.max(0, Math.min(n, pageCount - 1));
+    content.scrollTo({ left: curPage * (contentInner(content) + 32), behavior: "smooth" });
+  } else {
+    curPage = 0;
+  }
+  updateIndicator();
   window.scrollTo({ top: 0 });
 }
 
 function nextPage() { if (curPage < pageCount - 1) showPage(curPage + 1); }
 function prevPage() { if (curPage > 0) showPage(curPage - 1); }
 
-function paginate(reset) {
-  if (!readingPaged()) return;
-  const content = document.getElementById("content");
-  if (!content.children.length) return;
-  if (reset !== false) curPage = 0;
-  const top = content.getBoundingClientRect().top;
-  const pageH = Math.max(180, window.innerHeight - top - 14);
-  content.style.height = pageH + "px";
-  const measure = ensureMeasure();
-  const units = collectUnits(content);
-  measureUnits(units, measure);
-  const pages = packUnits(units, pageH);
-  pageCount = pages.length;
-  renderPages(content, pages);
-  showPage(Math.min(curPage, pageCount - 1));
-}
-
-/* переключение режима: класс на body + перерисовка последнего текста */
+/* режим чтения: класс на body + перерисовка последнего текста */
 function applyMode() {
   document.body.classList.toggle("scroll-mode", !readingPaged());
-  if (!readingPaged()) document.getElementById("content").style.height = "";
-  const a = lastRenderArgs;
-  if (a) { try { render(a[0], a[1], a[2], a[3]); } catch (e) {} }
+  clearColumnStyles(document.getElementById("content"));
+  if (lastRenderArgs) {
+    try {
+      if (readingPaged()) paginate(true);
+      else {
+        lastInjected = injectNames(lastRenderArgs[0]);
+        baseRender(lastInjected, lastRenderArgs[1], lastRenderArgs[2], lastRenderArgs[3]);
+      }
+    } catch (e) { /* остаётся как есть */ }
+  }
+  updateIndicator();
 }
 
-/* обёртки render/setFont: запоминаем исходный текст и пересобираем страницы;
-   перед отрисовкой в текст добавляются свои имена из настроек */
+/* обёртка render: запоминаем исходный текст, добавляем свои имена,
+   при постраничном режиме собираем страницы */
 (function () {
-  const baseRender = render;
+  const base = render;
   render = function (text, dateStr, kathisma, source) {
     lastRenderArgs = [text, dateStr, kathisma, source];
-    const injected = injectNames(text);
-    if (!readingPaged()) document.getElementById("content").style.height = "";
-    baseRender(injected, dateStr, kathisma, source);
-    try {
-      curPage = 0;
-      paginate();
-    } catch (e) { /* если страницы не собрались — остаётся прокрутка */ }
+    lastInjected = injectNames(text);
+    if (!readingPaged()) clearColumnStyles(document.getElementById("content"));
+    base(lastInjected, dateStr, kathisma, source);
+    curPage = 0;
+    try { paginateCore(); } catch (e) { /* если страницы не собрались — прокрутка */ }
   };
+
+  /* перерисовка при смене шрифта: всегда заново из исходного текста */
   const baseSetFont = setFont;
   setFont = function (delta) {
     baseSetFont(delta);
@@ -795,24 +702,31 @@ function applyMode() {
   };
 })();
 
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { try { paginate(false); } catch (e) {} }, 150);
+});
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => { try { paginate(false); } catch (e) {} }).catch(() => {});
+}
+
 const bPagePrev = document.getElementById("btn-page-prev");
 const bPageNext = document.getElementById("btn-page-next");
 if (bPagePrev) bPagePrev.addEventListener("click", prevPage);
 if (bPageNext) bPageNext.addEventListener("click", nextPage);
 
-let resizeTimer = null;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (readingPaged()) paginate(false); }, 150);
+const bKathStart = document.getElementById("btn-kath-start");
+if (bKathStart) bKathStart.addEventListener("click", () => {
+  if (readingPaged()) showPage(0);
+  else window.scrollTo({ top: 0, behavior: "smooth" });
 });
-
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(() => paginate(false)).catch(() => {});
-}
 
 /* переключатель режима чтения в настройках */
 document.getElementById("settings-modal").addEventListener("change", (e) => {
   if (e.target.id === "reader-mode") {
+    if (e.target.value === "paged") columnsOK = true; // ещё раз пробуем колонки
     localStorage.setItem(LS_PAGER, e.target.value);
     applyMode();
   }
@@ -848,3 +762,5 @@ document.addEventListener("touchend", (e) => {
     if (dx < 0) nextPage(); else prevPage();
   }
 }, { passive: true });
+
+updateDaily(false);

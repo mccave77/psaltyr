@@ -46,6 +46,9 @@ header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 1px; }
   font-size: var(--font-size);
   line-height: 1.42;
   overflow: hidden;
+  column-gap: 32px;
+  orphans: 1;
+  widows: 1;
 }
 body.scroll-mode #btn-page-prev,
 body.scroll-mode #btn-page-next,
@@ -54,21 +57,6 @@ body.scroll-mode #content { overflow: visible; padding-bottom: 24px; }
 select {
   width: 100%; margin-top: 4px; padding: 8px; font-size: 14px;
   border: 1px solid #d8d0c2; border-radius: 8px; font-family: inherit; background: #fff;
-}
-.page { display: none; }
-.page.active { display: block; }
-.page.tall { height: 100%; overflow-y: auto; }
-.unit-gap { margin-top: 10px; }
-.p-verse {
-  font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
-  line-height: 1.32;
-}
-#measure {
-  position: absolute;
-  left: -10000px;
-  top: 0;
-  visibility: hidden;
-  line-height: 1.42;
 }
 #page-indicator {
   align-self: center;
@@ -89,6 +77,8 @@ select {
   font-weight: bold; margin: 6px 0 2px; letter-spacing: .5px;
 }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
+.psalm-top { break-inside: avoid; }
+.overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
 .psalm {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
   text-align: left; line-height: 1.32;
