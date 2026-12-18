@@ -318,9 +318,17 @@ async function updateDaily(force) {
     if (r.ok) latest = await r.json();
   } catch (e) { /* нет файла — норм */ }
 
+  // статус ночной автосборки: сообщила ли она, что вёрстка сайта храма изменилась
+  let serverStatus = null;
+  try {
+    const sr = await fetch("data/status.json", { cache: "no-store" });
+    if (sr.ok) serverStatus = await sr.json();
+  } catch (e) { /* нет файла — норм */ }
+
   if (latest && latest.text && latest.date === todayStr) {
     saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
     render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
+    clearSiteAlert();
     let moscow = (latest.generated_at || "").slice(0, 16).replace("T", " ");
     try {
       moscow = new Date(latest.generated_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -340,33 +348,67 @@ async function updateDaily(force) {
   const mainHtml = await fetchViaProxies(HRAM_MAIN, 12000);
   if (mainHtml) {
     const { date, kathisma } = parseMainPage(mainHtml, settings.reader);
-    if (kathisma) {
-      const kHtml = await fetchViaProxies(HRAM_KATH + kathisma, 12000);
-      if (kHtml) {
-        const blocks = stripToBlocks(kHtml);
-        const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
-        const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
-        const content = blocks.slice(s, e > s ? e : undefined);
-        const lists = findListBlocks(content);
-        localStorage.setItem(LS_LISTS + kathisma, JSON.stringify(lists));
-        const text = buildTextFromParts(kathisma, content, date);
-        saveToday({ date, kathisma, text, source: "сайт храма (через прокси)", ts: Date.now() });
-        render(text, date, kathisma, "напрямую с сайта");
-        setStatus("Обновлено с сайта храма: " + (date || todayStr));
+    if (!kathisma || !KATHISMA_PSLMS[kathisma] || !date) {
+      // страница загрузилась, но узнаваемых элементов нет — вёрстка сайта храма изменилась
+      const r = (latest && latest.kathisma) || (cached && cached.kathisma) || 1;
+      if (cached && cached.text) {
+        setStatus("Сайт храма изменился — обновление не работает. Нужна новая версия программы. Показано чтение «" + (cached.date || "без даты") + "».");
+      } else {
+        render(frameOnlyPsalms(r), latest ? latest.date : "", r, "офлайн");
+        setStatus("Сайт храма изменился — обновление не работает. Нужна новая версия программы.");
+      }
+      showSiteAlert(!kathisma || !KATHISMA_PSLMS[kathisma]
+        ? "на главной странице расписания не найдена строка читателя «" + (settings.reader || "") + "» с кафизмой" + (!date ? " и дата чтения" : "")
+        : "не удалось разобрать дату чтения на главной странице расписания");
+      return;
+    }
+    const kHtml = await fetchViaProxies(HRAM_KATH + kathisma, 12000);
+    if (kHtml) {
+      const blocks = stripToBlocks(kHtml);
+      const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
+      const psalmBlocks = blocks.filter(b => /^Псаломъ \d+$/.test(b[0]) && b.length >= 10);
+      if (s === -1 || psalmBlocks.length === 0) {
+        const r = kathisma || (latest && latest.kathisma) || (cached && cached.kathisma) || 1;
+        if (cached && cached.text) {
+          setStatus("Сайт храма изменился — обновление не работает. Нужна новая версия программы. Показано чтение «" + (cached.date || "без даты") + "».");
+        } else {
+          render(frameOnlyPsalms(r), latest ? latest.date : "", r, "офлайн");
+          setStatus("Сайт храма изменился — обновление не работает. Нужна новая версия программы.");
+        }
+        showSiteAlert(s === -1
+          ? "на странице кафизмы не найдено начало текста («Приидите, поклонимся»)"
+          : "на странице кафизмы не найдены блоки псалмов");
         return;
       }
+      const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
+      const content = blocks.slice(s, e > s ? e : undefined);
+      const lists = findListBlocks(content);
+      localStorage.setItem(LS_LISTS + kathisma, JSON.stringify(lists));
+      const text = buildTextFromParts(kathisma, content, date);
+      saveToday({ date, kathisma, text, source: "сайт храма (через прокси)", ts: Date.now() });
+      render(text, date, kathisma, "напрямую с сайта");
+      clearSiteAlert();
+      setStatus("Обновлено с сайта храма: " + (date || todayStr));
+      return;
     }
   }
 
   // 3) прокси не помогли — сохранённые данные не трогаем
+  const changed = serverReportedChange(serverStatus);
   if (cached && cached.text) {
     render(cached.text, cached.date, cached.kathisma, "кэш от " + new Date(cached.ts).toLocaleString("ru-RU"));
-    setStatus("Сайт храма недоступен — показано чтение «" + (cached.date || "без даты") + "». Повторите обновление позже.");
+    setStatus(changed
+      ? "Сайт храма изменился — обновление не работает. Нужна новая версия программы. Показано чтение «" + (cached.date || "без даты") + "»."
+      : "Сайт храма недоступен — показано чтение «" + (cached.date || "без даты") + "». Повторите обновление позже.");
+    if (changed) showSiteAlert("ночная автосборка сообщила: «" + (serverStatus.detail || "вёрстка сайта изменилась") + "»");
     return;
   }
 
   // 4) и кэша нет — офлайн-каркас без списков
-  setStatus("Нет связи с сайтом храма. Псалмы показаны без списков имён.");
+  setStatus(changed
+    ? "Сайт храма изменился — обновление не работает. Нужна новая версия программы. Псалмы показаны без списков имён."
+    : "Нет связи с сайтом храма. Псалмы показаны без списков имён.");
+  if (changed) showSiteAlert("ночная автосборка сообщила: «" + (serverStatus.detail || "вёрстка сайта изменилась") + "»");
   const n = (latest && latest.kathisma) || (cached && cached.kathisma) || 1;
   render(frameOnlyPsalms(n), latest ? latest.date : "", n, "офлайн");
 }
@@ -383,9 +425,6 @@ function saveToday(entry) {
 let curKath = 1;
 const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начинается с буквенной цифры + титло
 
-let inNamesList = false;
-const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив)/;
-const lineDiv = (l) => '<div class="ln">' + esc(l) + "</div>";
 function render(text, dateStr, kathisma, source) {
   document.getElementById("date-line").textContent = dateStr || "Дата недоступна";
   document.getElementById("kathisma-line").textContent =
@@ -394,7 +433,6 @@ function render(text, dateStr, kathisma, source) {
   if (kathisma) curKath = kathisma;
   const c = document.getElementById("content");
   c.innerHTML = "";
-  inNamesList = false;
   let headDone = false;
   for (const block of text.split("\n\n")) {
     const lines = block.split("\n");
@@ -417,34 +455,19 @@ function render(text, dateStr, kathisma, source) {
       let inner = '<div class="psalm-top"><div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
       let verses = lines.slice(1);
       if (verses.length && !VERSE_RE.test(verses[0])) {
-        inner += '<div class="overtext">' + lineDiv(verses[0]) + "</div>";
+        inner += '<div class="overtext">' + esc(verses[0]) + "</div>";
         verses = verses.slice(1);
       }
       inner += "</div>";
-      inner += verses.map(lineDiv).join("");
+      inner += verses.map(esc).join("<br>");
       div.innerHTML = inner;
     } else {
       if (/^Слава:?\s*$/.test(t)) div.className = "blk slava";
-      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) {
-        div.className = "blk list-header";
-        div.innerHTML = lineDiv(lines[0]);
-        c.appendChild(div);
-        if (lines.length > 1) {
-          const d2 = document.createElement("div");
-          d2.className = "blk names";
-          d2.innerHTML = lines.slice(1).map(lineDiv).join("");
-          c.appendChild(d2);
-        }
-        inNamesList = true;
-        continue;
-      }
-      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) { div.className = "blk prayer"; inNamesList = false; }
-      else if (t.length > 250) { div.className = "blk psalm"; inNamesList = false; }
-      else {
-        if (STOP_RE.test(t)) inNamesList = false;
-        div.className = inNamesList ? "blk names" : "blk";
-      }
-      div.innerHTML = lines.map(lineDiv).join("");
+      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) div.className = "blk list-header";
+      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) div.className = "blk prayer";
+      else if (t.length > 250) div.className = "blk psalm";
+      else div.className = "blk";
+      div.innerHTML = lines.map(esc).join("<br>");
     }
     c.appendChild(div);
   }
@@ -452,6 +475,34 @@ function render(text, dateStr, kathisma, source) {
 }
 
 function setStatus(msg) { document.getElementById("status-text").textContent = msg; }
+
+/* ---------- Предупреждение об изменении сайта храма (v7) ---------- */
+function isFreshStatus(st) {
+  try { return Date.now() - new Date(st.checked_at).getTime() < 72 * 3600 * 1000; } catch (e) { return false; }
+}
+
+function serverReportedChange(st) {
+  return st && st.status === "site_changed" && isFreshStatus(st);
+}
+
+function showSiteAlert(detail) {
+  let el = document.getElementById("site-alert");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "site-alert";
+    el.style.cssText = "background:#fdecea;border:1px solid #e39a94;color:#7a1c14;" +
+      "padding:10px 14px;margin:8px 0;border-radius:8px;font-size:0.95em;line-height:1.45;";
+    const c = document.getElementById("content");
+    c.parentNode.insertBefore(el, c);
+  }
+  el.innerHTML = "<b>Сайт храма изменился.</b> " + esc(detail || "") +
+    ". Обновление данных больше не работает, показано сохранённое чтение. <b>Нужна новая версия программы.</b>";
+}
+
+function clearSiteAlert() {
+  const el = document.getElementById("site-alert");
+  if (el) el.remove();
+}
 
 /* ---------- Настройки и история ---------- */
 function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
