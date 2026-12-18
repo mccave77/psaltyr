@@ -158,16 +158,27 @@ function slavonicNumber(n) {
   return s + "҃";
 }
 
+// slavonic.js хранит псалмы по кафизмам: {кафизма: {псалом: [[номер, текст], ...]}}.
+// Разворачиваем в единый индекс по номерам псалмов — иначе slavonicPsalmLines
+// находит вместо стихов объект кафизмы и падает ("find is not a function").
+const SLAVONIC_BY_PSALM = {};
+for (const kath of Object.values(SLAVONIC_PSLMS || {})) {
+  for (const [ps, rows] of Object.entries(kath)) {
+    if (!(ps in SLAVONIC_BY_PSALM)) SLAVONIC_BY_PSALM[ps] = rows;
+  }
+}
+
 function slavonicPsalmLines(n) {
   // строки псалма: заголовок с арабским номером, надписание, стихи с буквенными цифрами.
   // если надписания нет в строке 0, а первый «стих» — короткая строка на запятую
   // («Въ конецъ, ѱаломъ дв҃дꙋ,») — это надписание: снимаем номер и сдвигаем нумерацию
-  const data = SLAVONIC_PSLMS[String(n)];
+  const data = SLAVONIC_BY_PSALM[String(n)];
   if (!data) return null;
   const zero = (data.find(d => d[0] === 0) || [0, ""])[1];
   const first = (data.find(d => d[0] > 0) || [0, ""])[1];
   const isOver = !zero && first && first.length <= 60 && first.endsWith(",");
   const lines = ["Псаломъ " + n];
+  if (isOver) lines.push(first); // надписание из первой строки — как в ночной сборке
   for (const [ln, txt] of data) {
     if (isOver && ln === 1) continue; // это надписание, а не стих
     if (ln === 0) {
