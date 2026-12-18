@@ -440,6 +440,9 @@ function saveToday(entry) {
 let curKath = 1;
 const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начинается с буквенной цифры + титло
 
+let inNamesList = false;
+const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив)/;
+const lineDiv = (l) => '<div class="ln">' + esc(l) + "</div>";
 function render(text, dateStr, kathisma, source) {
   document.getElementById("date-line").textContent = dateStr || "Дата недоступна";
   document.getElementById("kathisma-line").textContent =
@@ -448,6 +451,7 @@ function render(text, dateStr, kathisma, source) {
   if (kathisma) curKath = kathisma;
   const c = document.getElementById("content");
   c.innerHTML = "";
+  inNamesList = false;
   let headDone = false;
   for (const block of text.split("\n\n")) {
     const lines = block.split("\n");
@@ -470,19 +474,34 @@ function render(text, dateStr, kathisma, source) {
       let inner = '<div class="psalm-top"><div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
       let verses = lines.slice(1);
       if (verses.length && !VERSE_RE.test(verses[0])) {
-        inner += '<div class="overtext">' + esc(verses[0]) + "</div>";
+        inner += '<div class="overtext">' + lineDiv(verses[0]) + "</div>";
         verses = verses.slice(1);
       }
       inner += "</div>";
-      inner += verses.map(esc).join("<br>");
+      inner += verses.map(lineDiv).join("");
       div.innerHTML = inner;
     } else {
       if (/^Слава:?\s*$/.test(t)) div.className = "blk slava";
-      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) div.className = "blk list-header";
-      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) div.className = "blk prayer";
-      else if (t.length > 250) div.className = "blk psalm";
-      else div.className = "blk";
-      div.innerHTML = lines.map(esc).join("<br>");
+      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) {
+        div.className = "blk list-header";
+        div.innerHTML = lineDiv(lines[0]);
+        c.appendChild(div);
+        if (lines.length > 1) {
+          const d2 = document.createElement("div");
+          d2.className = "blk names";
+          d2.innerHTML = lines.slice(1).map(lineDiv).join("");
+          c.appendChild(d2);
+        }
+        inNamesList = true;
+        continue;
+      }
+      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) { div.className = "blk prayer"; inNamesList = false; }
+      else if (t.length > 250) { div.className = "blk psalm"; inNamesList = false; }
+      else {
+        if (STOP_RE.test(t)) inNamesList = false;
+        div.className = inNamesList ? "blk names" : "blk";
+      }
+      div.innerHTML = lines.map(lineDiv).join("");
     }
     c.appendChild(div);
   }
