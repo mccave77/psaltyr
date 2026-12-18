@@ -243,30 +243,41 @@ def slavonic_number(n):
     return s + TITLO
 
 
+# Надписания псалмов по эталону azbyka (span.cyn — «слова, добавленные переводчиками»). У 66
+# псалмов надписание занимает в данных отдельную строку 1 (у 50/51/53/59 — строки 1–2): снимаем
+# с него номер и сдвигаем нумерацию стихов. У 42/70/104 оно приклеено к началу первой строки
+# перед стихом 1 — разделяем на отдельную строку.
+PS_OVERLINE_LINES = {3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 11: 1, 12: 1, 17: 1, 18: 1, 19: 1, 20: 1, 21: 1, 29: 1, 30: 1, 33: 1, 35: 1, 37: 1, 38: 1, 39: 1, 40: 1, 41: 1, 43: 1, 44: 1, 45: 1, 46: 1, 47: 1, 48: 1, 50: 2, 51: 2, 52: 1, 53: 2, 54: 1, 55: 1, 56: 1, 57: 1, 58: 1, 59: 2, 60: 1, 61: 1, 62: 1, 63: 1, 64: 1, 65: 1, 66: 1, 67: 1, 68: 1, 69: 1, 74: 1, 75: 1, 76: 1, 79: 1, 80: 1, 82: 1, 83: 1, 84: 1, 86: 1, 87: 1, 88: 1, 89: 1, 91: 1, 101: 1, 107: 1, 139: 1, 141: 1}
+PS_OVERLINE_INLINE = {
+    42: "Ѱало́мъ дв҃дꙋ, не надпи́санъ ᲂу҆ є҆врє́й,",
+    70: "Дв҃дꙋ ѱало́мъ, сынѡ́въ і҆ѡнада́вовыхъ и҆ пе́рвыхъ плѣ́ньшихсѧ, не надпи́санъ ᲂу҆ є҆врє́й,",
+    104: "(А҆ллилꙋ́їа.)",
+}
+
 def slavonic_psalm_lines(slav, n):
     """Строки псалма как в приложении «Псалтирь»: заголовок с арабским номером,
-    надписание красным (если есть), стихи с номерами славянскими цифрами.
-    Если у псалма нет надписания в строке 0, а первый «стих» — короткая строка
-    на запятую (Въ конецъ, ѱаломъ дв҃дꙋ,), это надписание: снимаем с него номер
-    и сдвигаем нумерацию стихов на единицу."""
+    надписание красным (если есть), стихи с номерами славянскими цифрами."""
     rows = list(slav.get(n, []))
-    zero = next((t for ln, t in rows if ln == 0), "")
-    over = ""
-    if not zero:
-        first = next((t for ln, t in rows if ln > 0), "")
-        if first and len(first) <= 60 and first.endswith(","):
-            over = first
     lines = [f"Псаломъ {n}"]
-    if over:
-        lines.append(over)
+    zero = next((t for ln, t in rows if ln == 0), "")
+    if zero:
+        lines.append(zero)  # надписание из строки 0
+    k = PS_OVERLINE_LINES.get(n, 0)  # сколько строк данных занято надписанием
+    if k:
+        lines.append(" ".join(t for ln, t in rows if 1 <= ln <= k))
+    inline = PS_OVERLINE_INLINE.get(n)
+    rest = []
     for ln, txt in rows:
-        if over and ln == 1:
+        if ln == 0 or (k and ln <= k):
             continue
-        if ln == 0:
-            if txt:
-                lines.append(txt)  # надписание из строки 0
+        if inline and txt.startswith(inline):
+            lines.append(inline)  # надписание из первой строки — отдельной строкой
+            rest.append((ln, txt[len(inline):]))
+            inline = None
             continue
-        lines.append(slavonic_number(ln - 1 if over else ln) + " " + txt)
+        rest.append((ln, txt))
+    for ln, txt in rest:
+        lines.append(slavonic_number(ln - k) + " " + txt)
     return lines
 
 
