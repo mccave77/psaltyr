@@ -55,6 +55,29 @@ class SiteNotUpdated(Exception):
     """Сайт храма ещё показывает расписание за другой день."""
 
 
+class SiteProblem(RuntimeError):
+    """Вёрстка или содержимое сайта храма изменились — прочитать данные нельзя."""
+
+
+class FetchError(RuntimeError):
+    """Сайт храма недоступен по сети."""
+
+
+def write_status(status, detail=""):
+    """Пишет data/status.json — по нему приложение понимает, почему обновление не работает."""
+    out_path = os.path.join("data", "status.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    payload = {
+        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "status": status,
+        "date": moscow_today().isoformat(),
+        "detail": detail,
+    }
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=1)
+    print(f"СТАТУС: {status}" + (f" — {detail}" if detail else ""))
+
+
 def fetch(url, retries=3):
     last = None
     for attempt in range(retries):
@@ -65,7 +88,7 @@ def fetch(url, retries=3):
             last = e
             if attempt + 1 < retries:
                 time.sleep(3)
-    raise RuntimeError(f"не удалось скачать {url}: {last}")
+    raise FetchError(f"не удалось скачать {url}: {last}")
 
 
 def moscow_today():
@@ -75,10 +98,10 @@ def moscow_today():
 def parse_russian_date(s):
     m = re.match(r"([А-ЯЁа-яё]+),\s*(\d{1,2})\s+([а-яё]+)\s+(\d{4})\s*г?", s.strip())
     if not m:
-        raise RuntimeError(f"не удалось разобрать дату с сайта: «{s}»")
+        raise SiteProblem(f"не удалось разобрать дату с сайта: «{s}»")
     month = MONTH_INDEX.get(m.group(3).lower())
     if month is None:
-        raise RuntimeError(f"неизвестное название месяца на сайте: «{m.group(3)}»")
+        raise SiteProblem(f"неизвестное название месяца на сайте: «{m.group(3)}»")
     return date(int(m.group(4)), month, int(m.group(2)))
 
 
@@ -251,16 +274,16 @@ def build():
     main_html = fetch(HRAM_MAIN)
     km = re.search(re.escape(READER) + r".{0,400}?kathisma=(\d+)", main_html, re.S)
     if not km:
-        raise RuntimeError(f"строка читателя «{READER}» не найдена на главной странице")
+        raise SiteProblem(f"строка читателя «{READER}» не найдена на главной странице")
     kathisma = int(km.group(1))
     if kathisma not in KATHISMA_PSLMS:
-        raise RuntimeError(f"сайт показал кафизму {kathisma}, вне диапазона 1–20")
+        raise SiteProblem(f"сайт показал кафизму {kathisma}, вне диапазона 1–20")
 
     text_only = re.sub(r"<[^>]+>", " ", main_html)
     dm = re.search(r"(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),"
                    r"\s*\d{1,2}\s+\S+\s+\d{4}\s+г\.", text_only)
     if not dm:
-        raise RuntimeError("дата чтения не найдена на главной странице храма")
+        raise SiteProblem("дата чтения не найдена на главной странице храма")
     date_str = dm.group(0).strip()
     site_date = parse_russian_date(date_str)
     if site_date != moscow_today():
@@ -278,7 +301,7 @@ def build():
             end = i
             break
     if start is None:
-        raise RuntimeError("на странице кафизмы не найдено начало текста («Приидите, поклонимся»)")
+        raise SiteProblem("на странице кафизмы не найдено начало текста («Приидите, поклонимся»)")
     content = blocks[start:end]
 
     lo, hi = KATHISMA_PSLMS[kathisma]
@@ -326,11 +349,20 @@ def build():
 def main():
     try:
         payload = build()
+        if not payload["psalms_replaced"]:
+            raise SiteProblem("псалмы не заменены — структура страницы кафизмы не распознана")
     except SiteNotUpdated as e:
         print(f"ПРОПУСК: {e}")
+        write_status("ok", "сайт ещё показывает вчерашнее расписание — это норма")
         return
-    if not payload["psalms_replaced"]:
-        raise RuntimeError("псалмы не заменены — что-то изменилось на сайте")
+    except FetchError as e:
+        print(f"ОШИБКА: {e}", file=sys.stderr)
+        write_status("site_unreachable", str(e))
+        return
+    except SiteProblem as e:
+        print(f"ОШИБКА: {e}", file=sys.stderr)
+        write_status("site_changed", str(e))
+        return
     out_path = os.path.join("data", "latest.json")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     if os.path.exists(out_path):
@@ -339,11 +371,13 @@ def main():
                 old = json.load(f)
             if old.get("text") == payload["text"] and old.get("date") == payload["date"]:
                 print(f"БЕЗ ИЗМЕНЕНИЙ: данные на сегодня уже актуальны ({payload['date']})")
+                write_status("ok", f"данные актуальны ({payload['date']})")
                 return
         except Exception:
             pass  # повреждённый/неожиданный старый файл — просто перезаписываем
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
+    write_status("ok", f"{payload['date']}, кафизма {payload['kathisma']}")
     print(f"OK: {payload['date']}, кафизма {payload['kathisma']}, "
           f"псалмы {payload['psalms_replaced']}, {len(payload['text'])} знаков")
 
