@@ -79,6 +79,9 @@ select {
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
+.blk > .ln { break-inside: avoid; margin: 0; }
+.names { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; line-height: 1.32; }
+.kathisma-title, .psalm-header, .overtext, .slava, .date-line, .psalm-range, .list-header { overflow-wrap: anywhere; }
 .psalm {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
   text-align: left; line-height: 1.32;
