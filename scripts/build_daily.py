@@ -5,12 +5,21 @@
 Запускается вручную или через GitHub Actions (cron):
   python scripts/build_daily.py
 Создаёт data/latest.json с текстом чтения на сегодня.
+
+Славянский текст псалмов берётся из локального slavonic.js (все 150 псалмов,
+дословно совпадают с azbyka.ru), поэтому azbyka не запрашивается — он
+недоступен с раннеров GitHub Actions (403 для IP дата-центров).
+
+Если сайт храма ещё показывает вчерашнее расписание, скрипт завершается
+успешно и не трогает data/latest.json (прежние данные сохраняются).
 """
 import json
+import os
 import re
 import sys
+import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 READER = "Маккавеев"  # фрагмент вашей строки в расписании (фамилия)
 
@@ -35,16 +44,42 @@ KATHISMA_WORDS = {
     19: "девятнадцатая", 20: "двадцатая",
 }
 
+WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг",
+            "Пятница", "Суббота", "Воскресенье"]
+MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня",
+              "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+MONTH_INDEX = {name: i + 1 for i, name in enumerate(MONTHS_GEN)}
+
+
+class SiteNotUpdated(Exception):
+    """Сайт храма ещё показывает расписание за другой день."""
+
 
 def fetch(url, retries=3):
     last = None
-    for _ in range(retries):
+    for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=UA)
             return urllib.request.urlopen(req, timeout=60).read().decode("utf-8", "replace")
         except Exception as e:
             last = e
+            if attempt + 1 < retries:
+                time.sleep(3)
     raise RuntimeError(f"не удалось скачать {url}: {last}")
+
+
+def moscow_today():
+    return datetime.now(timezone(timedelta(hours=3))).date()
+
+
+def parse_russian_date(s):
+    m = re.match(r"([А-ЯЁа-яё]+),\s*(\d{1,2})\s+([а-яё]+)\s+(\d{4})\s*г?", s.strip())
+    if not m:
+        raise RuntimeError(f"не удалось разобрать дату с сайта: «{s}»")
+    month = MONTH_INDEX.get(m.group(3).lower())
+    if month is None:
+        raise RuntimeError(f"неизвестное название месяца на сайте: «{m.group(3)}»")
+    return date(int(m.group(4)), month, int(m.group(2)))
 
 
 def to_blocks(html):
@@ -132,19 +167,33 @@ def find_lists(content):
     return {"living": living, "deceased": deceased}
 
 
-def slavonic_fetch(lo, hi):
-    html = fetch(f"https://azbyka.ru/biblia/?Ps.{lo}-{hi}&utfcs")
-    verses = re.findall(
-        r'data-lang="utfcs"\s+data-chapter="(\d+)"\s+data-line="(\d+)"[^>]*>(.*?)</div>',
-        html, re.S)
-    slav = {}
-    for ch, ln, txt in verses:
-        txt = re.sub(r"<[^>]+>", "", txt)
-        txt = re.sub(r"\s+", " ", txt).strip()
-        slav.setdefault(int(ch), []).append((int(ln), txt))
-    for ch in slav:
-        slav[ch].sort()
-    return slav
+def load_slavonic():
+    """Читает slavonic.js из корня репозитория и возвращает
+    {номер псалма: [(строка, текст), ...]}.
+    В файле псалмы сгруппированы по кафизмам: {кафизма: {псалом: [[ln, txt], ...]}}.
+    Формат строк совпадает с тем, что раньше отдавал azbyka.ru, поэтому
+    дальнейшая логика не меняется."""
+    candidates = [
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "slavonic.js"),
+        os.path.abspath("slavonic.js"),
+    ]
+    path = next((p for p in candidates if os.path.exists(p)), None)
+    if path is None:
+        raise RuntimeError("не найден slavonic.js в корне репозитория")
+    with open(path, encoding="utf-8") as f:
+        raw = f.read()
+    m = re.search(r"SLAVONIC_PSLMS\s*=\s*(\{.*\})", raw, re.S)
+    if not m:
+        raise RuntimeError("не удалось разобрать slavonic.js")
+    data = json.loads(m.group(1))
+    psalms = {}
+    for kath, ps in data.items():
+        for num, rows in ps.items():
+            psalms[int(num)] = sorted((int(ln), txt) for ln, txt in rows)
+    missing = [n for n in range(1, 151) if n not in psalms]
+    if missing:
+        raise RuntimeError(f"в slavonic.js нет псалмов: {missing}")
+    return psalms
 
 
 TITLO = "҃"  # надстрочное титло для буквенных цифр
@@ -198,39 +247,26 @@ def slavonic_psalm_lines(slav, n):
     return lines
 
 
-LIVING_HDR = ("Милосердный Господи, да будет воля Твоя Святая, хотящая всем спастися "
-              "и в разум истины прийти. Спаси и помилуй рабов Твоих:")
-LIVING_PRAYER = ("и всех заповедавших нам молитися о них. Подаждь нам, Господи, душевный мир "
-                 "и телесное здравие, прости всякое согрешение, вольное и невольное, огради "
-                 "от врагов видимых и невидимых, малодушных укрепи, заблудших обрати, всех же нас "
-                 "утверди в любви Твоей, да пребудем с Тобой во веки.")
-DECEASED_HDR = ("Помяни, Господи, Боже наш, в вере и надежди живота вечнаго преставльшихся "
-                "рабов Твоих, братий и сестер наших:")
-DECEASED_PRAYER = ("и яко Благ и Человеколюбец отпущаяй грехи и потребляяй неправды, ослаби, "
-                   "остави и прости вся вольная их согрешения и невольная, избави их вечная муки "
-                   "и огня геенскаго и даруй им причастие и наслаждение вечных Твоих благих, "
-                   "уготованных любящим Тя: аще бо и согрешиша, но не отступиша от Тебе, "
-                   "и несумненно во Отца и Сына и Святаго Духа, Бога Тя в Троице славимаго "
-                   "вероваша, и Единицу в Троице и Троицу во Единстве, православно даже "
-                   "до последняго своего издыхания исповедаша.")
-DECEASED_PRAYER_2 = ("Темже милостив тем буди, и веру, яже в Тя вместо дел вмени, и со святыми "
-                     "Твоими, яко Щедр, упокой: несть бо человека, иже поживет и не согрешит. "
-                     "Но Ты Един еси кроме всякаго греха, и правда Твоя, правда во веки, "
-                     "и Ты еси Един Бог милостей и щедрот, и человеколюбия, и Тебе славу "
-                     "возсылаем, Отцу и Сыну и Святому Духу, ныне и присно и во веки веков.")
-
-
 def build():
     main_html = fetch(HRAM_MAIN)
     km = re.search(re.escape(READER) + r".{0,400}?kathisma=(\d+)", main_html, re.S)
     if not km:
         raise RuntimeError(f"строка читателя «{READER}» не найдена на главной странице")
     kathisma = int(km.group(1))
+    if kathisma not in KATHISMA_PSLMS:
+        raise RuntimeError(f"сайт показал кафизму {kathisma}, вне диапазона 1–20")
 
     text_only = re.sub(r"<[^>]+>", " ", main_html)
     dm = re.search(r"(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),"
                    r"\s*\d{1,2}\s+\S+\s+\d{4}\s+г\.", text_only)
-    date_str = dm.group(0).strip() if dm else ""
+    if not dm:
+        raise RuntimeError("дата чтения не найдена на главной странице храма")
+    date_str = dm.group(0).strip()
+    site_date = parse_russian_date(date_str)
+    if site_date != moscow_today():
+        raise SiteNotUpdated(
+            f"сайт показывает «{date_str}», а сегодня {moscow_today().isoformat()} — "
+            f"расписание ещё не обновлено, файл не трогаем")
 
     blocks = to_blocks(fetch(HRAM_KATH + str(kathisma)))
     start = end = None
@@ -241,10 +277,15 @@ def build():
         if "Найдите нас" in joined:
             end = i
             break
+    if start is None:
+        raise RuntimeError("на странице кафизмы не найдено начало текста («Приидите, поклонимся»)")
     content = blocks[start:end]
 
     lo, hi = KATHISMA_PSLMS[kathisma]
-    slav = slavonic_fetch(lo, hi)
+    slav = load_slavonic()
+    for n in range(lo, hi + 1):
+        if n not in slav:
+            raise RuntimeError(f"в slavonic.js нет псалма {n}")
 
     result, replaced = [], set()
     for b in content:
@@ -283,13 +324,26 @@ def build():
 
 
 def main():
-    payload = build()
-    import os
-    os.makedirs("data", exist_ok=True)
-    with open("data/latest.json", "w", encoding="utf-8") as f:
+    try:
+        payload = build()
+    except SiteNotUpdated as e:
+        print(f"ПРОПУСК: {e}")
+        return
+    if not payload["psalms_replaced"]:
+        raise RuntimeError("псалмы не заменены — что-то изменилось на сайте")
+    out_path = os.path.join("data", "latest.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    if os.path.exists(out_path):
+        try:
+            with open(out_path, encoding="utf-8") as f:
+                old = json.load(f)
+            if old.get("text") == payload["text"] and old.get("date") == payload["date"]:
+                print(f"БЕЗ ИЗМЕНЕНИЙ: данные на сегодня уже актуальны ({payload['date']})")
+                return
+        except Exception:
+            pass  # повреждённый/неожиданный старый файл — просто перезаписываем
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
-    # контрольные проверки
-    assert payload["psalms_replaced"], "псалмы не заменены — что-то изменилось на сайте"
     print(f"OK: {payload['date']}, кафизма {payload['kathisma']}, "
           f"псалмы {payload['psalms_replaced']}, {len(payload['text'])} знаков")
 
