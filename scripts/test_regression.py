@@ -169,6 +169,7 @@ if os.path.exists("data/latest.json"):
               nonempty[0][:60])
         check("latest.json: нет строки «Кафизма …» в тексте", not any(l.startswith("Кафизма ") for l in nonempty[1:6]))
         if nonempty[0].startswith("Кафизма "):
+            check("latest.json: заголовок кафизмы — отдельный блок", len(lj["text"].split("\n")) > 1 and lj["text"].split("\n")[1] == "")
             check("latest.json: нет слова «Псалтирь» строкой", not any(l.strip() == "Псалтирь" for l in nonempty))
         else:
             print("  SKIP «Псалтирь»/«Кафизма»: данные ещё старого формата — пересоберутся кроном")
@@ -212,7 +213,8 @@ check("app.js: красные номера стихов (vnum)", '<span class="v
 check("app.js: «Кафизма N» — заголовок текста", 'blk kathisma-title' in app)
 check("app.js: слово «Псалтирь» из данных не показывается", "/^Псалтирь$/" in app)
 check("build_daily.py: «Псалтирь» отфильтрован", '"Псалтирь"' in bd)
-check("build_daily.py: «Кафизма N» в начале текста", 'out = [f"Кафизма' in bd)
+check("build_daily.py: «Кафизма N» отдельным блоком в начале текста", 'out = [f"Кафизма {KATHISMA_WORDS[kathisma]}", ""]' in bd)
+check("app.js: «Кафизма N» отделяется от следующего блока (splitKathismaBlocks)", "function splitKathismaBlocks" in app)
 m4 = re.search(r"\.prayer \{[^}]*\}", css)
 check("style.css: .prayer без курсива", bool(m4) and "italic" not in m4.group(0))
 check("style.css: .vnum красный (#a02128)", ".vnum {" in css and "#a02128" in css)
