@@ -458,7 +458,23 @@ function shortDate(s) {
   return W[m[1]] + ", " + m[2] + "." + M[m[3]];
 }
 
+/* «Кафизма N» — отдельный блок: если сборка приклеила заголовок к следующему блоку, разделяем */
+function splitKathismaBlocks(text) {
+  const blocks = text.split("\n\n");
+  let need = false;
+  const out = [];
+  for (const b of blocks) {
+    const lines = b.split("\n");
+    if (lines.length > 1 && /^Кафизма /.test(lines[0])) {
+      out.push(lines[0], lines.slice(1).join("\n"));
+      need = true;
+    } else out.push(b);
+  }
+  return need ? out.join("\n\n") : text;
+}
+
 function render(text, dateStr, kathisma, source) {
+  text = splitKathismaBlocks(text);
   document.getElementById("date-line").textContent = dateStr ? shortDate(dateStr) : "";
   document.getElementById("kathisma-line").textContent = kathisma
     ? ((dateStr ? "· " : "") + "Кафизма " + kathisma) : "";
