@@ -337,8 +337,9 @@ def build():
                 continue
         result.append(b)
 
-    # «Кафизма N» — заголовок в начале текста; слово «Псалтирь» перед блоками псалмов не пишем
-    out = [f"Кафизма {KATHISMA_WORDS[kathisma]}"]
+    # «Кафизма N» — заголовок отдельным блоком в начале текста (с пустой строкой-разделителем);
+    # слово «Псалтирь» перед блоками псалмов не пишем
+    out = [f"Кафизма {KATHISMA_WORDS[kathisma]}", ""]
     for b in result:
         lines = [l for l in b if l.strip() != "Псалтирь"]
         if not lines:
