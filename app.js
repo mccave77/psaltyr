@@ -443,6 +443,12 @@ const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начи�
 let inNamesList = false;
 const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив)/;
 const lineDiv = (l) => '<div class="ln">' + esc(l) + "</div>";
+/* строка стиха: номер стиха в начале строки выделяем красным, как надписания */
+const verseDiv = (l) => {
+  const m = l.match(VERSE_RE);
+  if (!m) return lineDiv(l);
+  return '<div class="ln"><span class="vnum">' + esc(m[0].trim()) + "</span> " + esc(l.slice(m[0].length)) + "</div>";
+};
 
 function shortDate(s) {
   const W = { "Понедельник": "Пн", "Вторник": "Вт", "Среда": "Ср", "Четверг": "Чт", "Пятница": "Пт", "Суббота": "Сб", "Воскресенье": "Вс" };
@@ -467,7 +473,9 @@ function render(text, dateStr, kathisma, source) {
   for (const block of text.split("\n\n")) {
     const lines = block.split("\n");
     if (!headDone) {
-      // шапка: дата / кафизма / список псалмов — только если они есть в данных
+      headDone = true;
+      // шапка: дата / кафизма / список псалмов — только если она есть в данных;
+      // иначе первый блок (например «Кафизма N») рендерится как обычный блок текста
       if (lines[0] && /^(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),/.test(lines[0])) {
         ["date-line", "kathisma-title", "psalm-range"].forEach((cls, i) => {
           if (i >= lines.length) return;
@@ -476,17 +484,12 @@ function render(text, dateStr, kathisma, source) {
           d.textContent = lines[i];
           c.appendChild(d);
         });
-      } else {
-        const d = document.createElement("div");
-        d.className = "blk";
-        d.innerHTML = lines.map(lineDiv).join("");
-        c.appendChild(d);
+        continue;
       }
-      headDone = true;
-      continue;
     }
     const div = document.createElement("div");
     const t = lines.join(" ");
+    if (/^Псалтирь$/.test(t.trim())) continue; // слово «Псалтирь» из данных не показываем
     if (/^Псаломъ (\d+)$/.test(lines[0])) {
       div.className = "blk psalm";
       let inner = '<div class="psalm-top"><div class="psalm-header">Псаломъ <span class="psnum">' + RegExp.$1 + "</span></div>";
@@ -496,10 +499,11 @@ function render(text, dateStr, kathisma, source) {
         verses = verses.slice(1);
       }
       inner += "</div>";
-      inner += verses.map(lineDiv).join("");
+      inner += verses.map(verseDiv).join("");
       div.innerHTML = inner;
     } else {
       if (/^Слава:?\s*$/.test(t)) div.className = "blk slava";
+      else if (/^Кафизма /.test(t)) div.className = "blk kathisma-title";
       else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) {
         div.className = "blk list-header";
         div.innerHTML = lineDiv(lines[0]);
@@ -512,6 +516,12 @@ function render(text, dateStr, kathisma, source) {
         }
         inNamesList = true;
         continue;
+      }
+      else if (inNamesList) {
+        // в списке имён остаёмся в шрифте имён до маркера конца списка —
+        // добавленные свои имена не должны переключать стиль у последующих блоков
+        if (STOP_RE.test(t)) { inNamesList = false; div.className = "blk prayer"; }
+        else div.className = "blk names";
       }
       else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) { div.className = "blk prayer"; inNamesList = false; }
       else if (t.length > 250) { div.className = "blk psalm"; inNamesList = false; }
