@@ -337,11 +337,13 @@ def build():
                 continue
         result.append(b)
 
-    # дата и название кафизмы теперь только в верхней строке приложения — в текст не пишем
-    out = []
-    # списки и молитвы уже в каркасе сайта — дубли не вставляем
+    # «Кафизма N» — заголовок в начале текста; слово «Псалтирь» перед блоками псалмов не пишем
+    out = [f"Кафизма {KATHISMA_WORDS[kathisma]}"]
     for b in result:
-        out.extend(b)
+        lines = [l for l in b if l.strip() != "Псалтирь"]
+        if not lines:
+            continue
+        out.extend(lines)
         out.append("")
 
     text = "\n".join(out)

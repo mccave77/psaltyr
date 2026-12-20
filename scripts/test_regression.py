@@ -55,6 +55,7 @@ check("py_compile scripts/build_daily.py", r.returncode == 0, r.stderr.strip()[:
 print("== 2. Логика имён из v6 не потеряна ==")
 for tok in ('const lineDiv', 'let inNamesList', 'const STOP_RE', '"blk names"', 'inNamesList ? "blk names"'):
     check(f'app.js содержит {tok!r}', tok in app)
+check("app.js: список имён не рвётся по длине блока (ветка inNamesList)", "else if (inNamesList) {" in app)
 
 print("== 3. Карты надписаний ==")
 m = re.search(r"const PS_OVERLINE_LINES = (\{[^;]*\});", app, re.S)
@@ -166,7 +167,11 @@ if os.path.exists("data/latest.json"):
         check("latest.json: нет строки с датой в тексте",
               not re.match(r"^(Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье),", nonempty[0]),
               nonempty[0][:60])
-        check("latest.json: нет строки «Кафизма …» в тексте", not any(l.startswith("Кафизма ") for l in nonempty[:5]))
+        check("latest.json: нет строки «Кафизма …» в тексте", not any(l.startswith("Кафизма ") for l in nonempty[1:6]))
+        if nonempty[0].startswith("Кафизма "):
+            check("latest.json: нет слова «Псалтирь» строкой", not any(l.strip() == "Псалтирь" for l in nonempty))
+        else:
+            print("  SKIP «Псалтирь»/«Кафизма»: данные ещё старого формата — пересоберутся кроном")
     psnums = [int(x) for x in re.findall(r"^Псаломъ (\d+)\s*$", lj["text"], re.M)]
     m3 = re.search(r"const KATHISMA_PSLMS = (\{[^;]*\});", app, re.S)
     if m3:
@@ -201,6 +206,18 @@ check("build_daily.py: метка «ПРОПУСК»", "ПРОПУСК" in bd)
 check("build_daily.py: write_status → status.json", "write_status" in bd)
 check("build_daily.py: классы SiteProblem/FetchError", "class SiteProblem" in bd and "class FetchError" in bd)
 check("build_daily.py: дата не пишется в текст сборки", "out = [date_str," not in bd)
+
+print("== 11. Единый стиль и правки 20.12 ==")
+check("app.js: красные номера стихов (vnum)", '<span class="vnum">' in app)
+check("app.js: «Кафизма N» — заголовок текста", 'blk kathisma-title' in app)
+check("app.js: слово «Псалтирь» из данных не показывается", "/^Псалтирь$/" in app)
+check("build_daily.py: «Псалтирь» отфильтрован", '"Псалтирь"' in bd)
+check("build_daily.py: «Кафизма N» в начале текста", 'out = [f"Кафизма' in bd)
+m4 = re.search(r"\.prayer \{[^}]*\}", css)
+check("style.css: .prayer без курсива", bool(m4) and "italic" not in m4.group(0))
+check("style.css: .vnum красный (#a02128)", ".vnum {" in css and "#a02128" in css)
+m5 = re.search(r"#content \{[^}]*\}", css)
+check("style.css: текст в PonomarUnicode", bool(m5) and "PonomarUnicode" in m5.group(0))
 
 print()
 if FAILED:
