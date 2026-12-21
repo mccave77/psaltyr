@@ -234,11 +234,11 @@ check("style.css: текст в PonomarUnicode", bool(m5) and "PonomarUnicode" i
 print("== 12. Начальный экран и правила (v10) ==")
 check("index.html: кнопка «Меню» в доп. панели", "btn-menu" in html_ids)
 for tok in ("function showMenu", "function showRule", "function ruleText", "async function ensureRule",
-            "LS_PROGRESS", "let viewMode", "menu-daily", "menu-utro", "menu-vecher"):
+            "LS_PROGRESS", "let viewMode", "menu-view", "menu-daily", "menu-utro", "menu-vecher"):
     check(f'app.js содержит {tok!r}', tok in app)
 check("app.js: приложение открывается меню, не чтением", "showMenu();" in app)
 check("app.js: ⟳ в правиле перечитывает правило", 'viewMode === "rule"' in app)
-for tok in (".menu {", ".menu .main-title", ".menu .card button.go", "#kathisma-line { cursor: pointer; }"):
+for tok in (".menu {", ".menu .card", ".menu .card button.go", "#kathisma-line { cursor: pointer; }", "body.menu-view #content"):
     check(f'style.css содержит {tok!r}', tok in css)
 for name in ("utro", "vecher"):
     p = os.path.join("data", name + ".json")
