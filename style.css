@@ -149,12 +149,7 @@ input, textarea {
 .hist-item b { color: var(--accent); }
 
 /* ---------- Начальный экран (меню) ---------- */
-.menu { padding: 6px 16px 28px; }
-.menu .main-title {
-  text-align: center; font-size: 1.7em; color: var(--accent);
-  font-weight: bold; margin: 6px 0 2px;
-}
-.menu .sub { text-align: center; color: var(--muted); font-size: 0.85em; margin-bottom: 10px; }
+.menu { padding: 14px 16px 28px; }
 .menu .card {
   background: #fff; border: 1px solid #e5ddce; border-radius: 14px;
   padding: 14px 16px; margin: 12px 0; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.06);
@@ -169,5 +164,5 @@ input, textarea {
   padding: 9px 18px; border-radius: 9px; font-size: 15px; cursor: pointer; width: 100%;
 }
 .menu .card button.go.gold { background: var(--gold); }
-.menu .menu-foot { text-align: center; color: var(--muted); font-size: 0.8em; margin-top: 18px; line-height: 1.5; }
 #kathisma-line { cursor: pointer; }
+body.menu-view #content { height: auto; overflow: visible; padding-bottom: 24px; }

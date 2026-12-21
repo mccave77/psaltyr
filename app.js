@@ -871,6 +871,7 @@ function paginateCore() {
 /* переразбивка всегда строит контент заново из исходного текста —
    иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
 function paginate(reset) {
+  if (viewMode === "menu") return; // меню не пере-разбивается на колонки (resize/шрифт)
   if (!readingPaged()) {
     clearColumnStyles(document.getElementById("content"));
     return;
@@ -922,6 +923,7 @@ function applyMode() {
 (function () {
   const base = render;
   render = function (text, dateStr, kathisma, source) {
+    document.body.classList.remove("menu-view"); // любой реальный рендер — обычный режим чтения
     lastRenderArgs = [text, dateStr, kathisma, source];
     lastInjected = injectNames(text);
     if (!readingPaged()) clearColumnStyles(document.getElementById("content"));
@@ -1085,6 +1087,10 @@ function showMenu() {
   viewingManual = null;
   viewingRule = null;
   const c = document.getElementById("content");
+  clearColumnStyles(c); // сброс постраничного режима: меню листается как обычная страница
+  document.body.classList.add("menu-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = "—";
   c.innerHTML = "";
   const todayStr = moscowDateStr();
   document.getElementById("date-line").textContent = shortDate(todayStr);
@@ -1092,8 +1098,6 @@ function showMenu() {
   const pr = document.getElementById("psalm-range-line");
   if (pr) pr.textContent = "";
   setStatus("Начальный экран: чтение дня или утреннее/вечернее правило");
-  const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH)).length;
-  const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE)).length;
 
   let kathTitle = "Определится при первом обновлении";
   let kathBtn = "Открыть чтение дня";
@@ -1113,18 +1117,12 @@ function showMenu() {
 
   c.innerHTML =
     '<div class="menu">' +
-    '<div class="blk date-line">' + esc(shortDate(todayStr)) + "</div>" +
-    '<div class="blk main-title">Псалтирь</div>' +
-    '<div class="blk sub">с чтением по кафизмам · чтец — ' + esc(getSettings().reader || "Маккавеев") + "</div>" +
     '<div class="card"><div class="ct">Кафизма дня</div><div class="cs">' + esc(kathTitle) + "</div>" + prog +
     '<button class="go" id="menu-daily">' + esc(kathBtn) + "</button></div>" +
-    '<div class="card"><div class="ct">Утреннее правило</div><div class="cs">Молитвы на начало дня (полное последование).<br>' +
-    (health ? "В молитве «Спаси, Господи…» — ваши имена о здравии (" + health + ")." : "В молитве «Спаси, Господи…» появятся имена о здравии из настроек.") +
-    '</div><button class="go gold" id="menu-utro">Читать утреннее</button></div>' +
-    '<div class="card"><div class="ct">Вечернее правило</div><div class="cs">Молитвы на сон грядущим (полное последование).<br>' +
-    (repose ? "В молитве «Упокой, Господи…» — ваши имена об упокоении (" + repose + ")." : "Покаянные молитвы дня.") +
-    '</div><button class="go" id="menu-vecher">Читать вечернее</button></div>' +
-    '<div class="menu-foot">История чтения и ручной выбор кафизмы — в настройках ⚙,<br>доп. управление — тапом по центру текста</div>' +
+    '<div class="card"><div class="ct">Утреннее правило</div>' +
+    '<button class="go gold" id="menu-utro">Читать</button></div>' +
+    '<div class="card"><div class="ct">Вечернее правило</div>' +
+    '<button class="go" id="menu-vecher">Читать</button></div>' +
     "</div>";
   const bd = document.getElementById("menu-daily");
   if (bd) bd.addEventListener("click", () => { viewMode = "daily"; viewingRule = null; updateDaily(true); });
