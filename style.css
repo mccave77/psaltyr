@@ -147,3 +147,27 @@ input, textarea {
   cursor: pointer; font-size: 14px;
 }
 .hist-item b { color: var(--accent); }
+
+/* ---------- Начальный экран (меню) ---------- */
+.menu { padding: 6px 16px 28px; }
+.menu .main-title {
+  text-align: center; font-size: 1.7em; color: var(--accent);
+  font-weight: bold; margin: 6px 0 2px;
+}
+.menu .sub { text-align: center; color: var(--muted); font-size: 0.85em; margin-bottom: 10px; }
+.menu .card {
+  background: #fff; border: 1px solid #e5ddce; border-radius: 14px;
+  padding: 14px 16px; margin: 12px 0; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.06);
+}
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 1.12em; }
+.menu .card .cs { color: var(--muted); font-size: 0.86em; margin-top: 5px; line-height: 1.45; }
+.menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 12px; overflow: hidden; }
+.menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
+.menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 5px; }
+.menu .card button.go {
+  margin-top: 12px; border: none; background: var(--accent); color: #fff;
+  padding: 9px 18px; border-radius: 9px; font-size: 15px; cursor: pointer; width: 100%;
+}
+.menu .card button.go.gold { background: var(--gold); }
+.menu .menu-foot { text-align: center; color: var(--muted); font-size: 0.8em; margin-top: 18px; line-height: 1.5; }
+#kathisma-line { cursor: pointer; }

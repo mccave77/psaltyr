@@ -2,6 +2,7 @@
 const CACHE = "psaltyr-v5";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "slavonic.js",
+  "data/utro.json", "data/vecher.json",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
   "fonts/PonomarUnicode.ttf",
 ];

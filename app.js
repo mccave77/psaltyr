@@ -31,6 +31,9 @@ const LS_FONT = "psalt_font";
 const LS_HISTORY = "psalt_history";
 const LS_CACHE_TODAY = "psalt_today";
 const LS_LISTS = "psalt_lists_"; // + номер кафизмы
+const LS_PROGRESS = "psalt_progress";      // позиция чтения дня: {date, kathisma, page, total}
+const LS_RULE_UTRO = "psalt_rule_utro";     // кэш утреннего правила (офлайн)
+const LS_RULE_VECHER = "psalt_rule_vecher"; // кэш вечернего правила (офлайн)
 
 /* ---------- Утилиты ---------- */
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -277,7 +280,7 @@ function buildManualText(kathisma, lists, dateStr) {
   return out.join("\n");
 }
 
-function frameOnlyPsalms(kathisma) {
+function frameOnlyPsalms(kathisma, note) {
   // каркас без списков: только начало и славянские псалмы (офлайн-вариант)
   const lo = KATHISMA_PSLMS[kathisma][0], hi = KATHISMA_PSLMS[kathisma][1];
   const out = ["", "Кафизма " + KATHISMA_WORDS[kathisma], "", "(псалмы " + lo + "–" + hi + ")", ""];
@@ -288,7 +291,7 @@ function frameOnlyPsalms(kathisma) {
     const ls = slavonicPsalmLines(n);
     if (ls) out.push(...ls, "");
   }
-  out.push("[Списки имён недоступны офлайн — включите связь и обновите]");
+  out.push(note || "[Списки имён недоступны офлайн — включите связь и обновите]");
   return out.join("\n");
 }
 
@@ -323,6 +326,9 @@ function moscowDateStr() {
 }
 
 async function updateDaily(force) {
+  viewMode = "daily";
+  viewingRule = null;
+  viewingManual = null; // ⟳ по умолчанию — обновление чтения дня
   const settings = getSettings();
   const todayStr = moscowDateStr();
 
@@ -438,10 +444,14 @@ function saveToday(entry) {
 
 /* ---------- Отображение ---------- */
 let curKath = 1;
+let viewingManual = null; // номер кафизмы, открытой вручную: ⟳ обновляет её списки, не возвращая к чтению дня
+let showKathSeq = 0;      // защита от гонки: фоновая загрузка списков не перекрывает более новый выбор
+let viewMode = "daily";   // menu | daily | kathisma | rule — где мы сейчас
+let viewingRule = null;   // "utro" | "vecher" — открытое правило; ⟳ перечитывает его
 const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начинается с буквенной цифры + титло
 
 let inNamesList = false;
-const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив)/;
+const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив|\(Поклон)/;
 const lineDiv = (l) => '<div class="ln">' + esc(l) + "</div>";
 /* строка стиха: номер стиха в начале строки выделяем красным, как надписания */
 const verseDiv = (l) => {
@@ -476,12 +486,13 @@ function splitKathismaBlocks(text) {
 function render(text, dateStr, kathisma, source) {
   text = splitKathismaBlocks(text);
   document.getElementById("date-line").textContent = dateStr ? shortDate(dateStr) : "";
-  document.getElementById("kathisma-line").textContent = kathisma
-    ? ((dateStr ? "· " : "") + "Кафизма " + kathisma) : "";
+  document.getElementById("kathisma-line").textContent = typeof kathisma === "string"
+    ? ((dateStr ? "· " : "") + kathisma)
+    : (kathisma ? ((dateStr ? "· " : "") + "Кафизма " + kathisma) : "");
   const pr = document.getElementById("psalm-range-line");
   if (pr) pr.textContent = KATHISMA_PSLMS[kathisma]
     ? "Псалмы " + KATHISMA_PSLMS[kathisma][0] + "–" + KATHISMA_PSLMS[kathisma][1] : "";
-  if (kathisma) curKath = kathisma;
+  if (typeof kathisma === "number") curKath = kathisma;
   const c = document.getElementById("content");
   c.innerHTML = "";
   inNamesList = false;
@@ -518,9 +529,12 @@ function render(text, dateStr, kathisma, source) {
       inner += verses.map(verseDiv).join("");
       div.innerHTML = inner;
     } else {
-      if (/^Слава:?\s*$/.test(t)) div.className = "blk slava";
-      else if (/^Кафизма /.test(t)) div.className = "blk kathisma-title";
-      else if (/^(Милосердный Господи|Помяни, Господи)/.test(t)) {
+      const tPlain = t.replace(/\u0301/g, ""); // без ударений: молитвы правил с ударениями попадают в те же классы
+      if (/^Слава:?\s*$/.test(tPlain)) div.className = "blk slava";
+      else if (/^Кафизма /.test(tPlain)) div.className = "blk kathisma-title";
+      else if (/^(Утренние молитвы|Молитвы на сон грядущим)$/.test(tPlain)) { div.className = "blk kathisma-title"; inNamesList = false; }
+      else if (t.length < 120 && /^(Молитва|Начало обычное|Тропари|Песнь|Символ веры|Окончание молитв|Молитвенное призывание)/.test(tPlain)) { div.className = "blk block-title"; inNamesList = false; }
+      else if (/^(Милосердный Господи|Помяни, Господи|Спаси, Господи|Упокой, Господи)/.test(tPlain)) {
         div.className = "blk list-header";
         div.innerHTML = lineDiv(lines[0]);
         c.appendChild(div);
@@ -612,6 +626,8 @@ function showHistory() {
       "<br><small>" + new Date(h.ts).toLocaleString("ru-RU") + "</small>";
     item.addEventListener("click", () => {
       closeModal("history-modal");
+      viewingManual = null;
+      viewMode = "kathisma";
       render(h.text, h.date, h.kathisma, "история");
       setStatus("Показана запись истории за " + (h.date || ""));
     });
@@ -620,7 +636,37 @@ function showHistory() {
 }
 
 /* ---------- Инициализация ---------- */
-document.getElementById("btn-update").addEventListener("click", () => updateDaily(true));
+document.getElementById("btn-update").addEventListener("click", () => {
+  // в кафизме, открытой вручную («След. ›», «← Каф.», «Показать»), ⟳ обновляет
+  // списки имён именно её и остаётся на месте; чтение дня это не сбрасывает
+  if (viewingManual != null) {
+    const n = viewingManual;
+    setStatus("Обновляю списки имён кафизмы " + n + " с сайта храма…");
+    fetchKathLists(n).then((fresh) => {
+      if (viewingManual !== n) return; // пока грузилось, перешли в другую кафизму
+      if (fresh) {
+        localStorage.setItem(LS_LISTS + n, JSON.stringify(fresh));
+        render(buildManualText(n, fresh, ""), "", n, "с сайта храма");
+        setStatus("Кафизма " + n + ": списки имён обновлены с сайта храма.");
+      } else {
+        setStatus("Сайт храма недоступен — списки имён не обновились. Остались в кафизме " + n + ".");
+      }
+    });
+    return;
+  }
+  // в открытом правиле ⟳ просто перечитывает его с текущими именами из настроек
+  if (viewMode === "rule" && viewingRule) {
+    const which = viewingRule;
+    const data = rulesCache[which];
+    if (data) {
+      const label = (which === "utro" ? "Утреннее" : "Вечернее") + " правило";
+      render(ruleText(data), "", label, "правило");
+      setStatus(label + " перечитано с текущими именами из настроек.");
+    } else showRule(which);
+    return;
+  }
+  updateDaily(true);
+});
 document.getElementById("btn-font-plus").addEventListener("click", () => setFont(+1));
 document.getElementById("btn-font-minus").addEventListener("click", () => setFont(-1));
 (function () { const bh = document.getElementById("btn-history"); if (bh) bh.addEventListener("click", showHistory); })();
@@ -638,28 +684,51 @@ document.querySelectorAll(".close").forEach(b => b.addEventListener("click", () 
 document.getElementById("btn-manual").addEventListener("click", () => {
   const n = parseInt(document.getElementById("manual-kathisma").value, 10);
   if (!(n >= 1 && n <= 20)) return;
-  const lists = JSON.parse(localStorage.getItem(LS_LISTS + n) || "null");
   closeModal("settings-modal");
-  if (lists && (lists.living.length || lists.deceased.length)) {
-    const text = buildManualText(n, lists, "");
-    render(text, "", n, "вручную (кэш списков)");
-    setStatus("Показана кафизма " + n + " со списками из кэша.");
-  } else {
-    render(frameOnlyPsalms(n), "", n, "офлайн");
-    setStatus("Показана кафизма " + n + " без списков имён.");
-  }
+  viewMode = "kathisma";
+  showKathisma(n);
 });
+
+async function fetchKathLists(n) {
+  // списки имён лежат на странице кафизмы сайта храма; для «чужих» кафизм
+  // (не сегодняшней) их раньше никто не кэшировал — поэтому и не показывались
+  const kHtml = await fetchViaProxies(HRAM_KATH + n, 12000);
+  if (!kHtml) return null;
+  const blocks = stripToBlocks(kHtml);
+  const s = blocks.findIndex(b => b.join(" ").includes("Приидите, поклонимся"));
+  if (s === -1) return null;
+  const e = blocks.findIndex(b => b.join(" ").includes("Найдите нас"));
+  const content = blocks.slice(s, e > s ? e : undefined);
+  const lists = findListBlocks(content);
+  return (lists && (lists.living.length || lists.deceased.length)) ? lists : null;
+}
 
 function showKathisma(n) {
   if (!(n >= 1 && n <= 20)) return;
+  viewMode = "kathisma";
+  viewingManual = n;
+  const seq = ++showKathSeq;
   const lists = JSON.parse(localStorage.getItem(LS_LISTS + n) || "null");
-  if (lists && (lists.living.length || lists.deceased.length)) {
+  const haveLists = !!(lists && (lists.living.length || lists.deceased.length));
+  if (haveLists) {
     render(buildManualText(n, lists, ""), "", n, "вручную (кэш списков)");
-    setStatus("Показана кафизма " + n + " со списками из кэша. Кнопка ⟳ вернёт чтение на сегодня.");
+    setStatus("Показана кафизма " + n + " со списками из кэша. Обновляю списки с сайта храма…");
   } else {
-    render(frameOnlyPsalms(n), "", n, "офлайн");
-    setStatus("Показана кафизма " + n + " без списков имён — включите связь и нажмите ⟳.");
+    render(frameOnlyPsalms(n, "[Списки имён этой кафизмы ещё не загружены — подгружаю с сайта храма, нажмите ⟳ для повтора]"), "", n, "офлайн");
+    setStatus("Кафизма " + n + ": псалмы показаны, списки имён подгружаю с сайта храма…");
   }
+  fetchKathLists(n).then((fresh) => {
+    if (seq !== showKathSeq || viewingManual !== n) return; // перешли в другую кафизму
+    if (fresh) {
+      localStorage.setItem(LS_LISTS + n, JSON.stringify(fresh));
+      render(buildManualText(n, fresh, ""), "", n, "с сайта храма");
+      setStatus("Кафизма " + n + ": списки имён обновлены с сайта храма.");
+    } else if (haveLists) {
+      setStatus("Показана кафизма " + n + " со списками из кэша (сайт храма недоступен).");
+    } else {
+      setStatus("Не удалось загрузить списки имён с сайта храма. Нажмите ⟳, чтобы повторить.");
+    }
+  });
 }
 document.getElementById("btn-prev-k").addEventListener("click", () => showKathisma(curKath - 1));
 document.getElementById("btn-next-k").addEventListener("click", () => showKathisma(curKath + 1));
@@ -821,9 +890,14 @@ function showPage(n) {
     curPage = 0;
   }
   updateIndicator();
+  if (viewMode === "daily" && lastRenderArgs) {
+    // запоминаем позицию чтения дня — для карточки «Продолжить» в меню
+    try {
+      localStorage.setItem(LS_PROGRESS, JSON.stringify({ date: lastRenderArgs[1], kathisma: lastRenderArgs[2], page: curPage, total: pageCount }));
+    } catch (e) { /* без прогресса */ }
+  }
   window.scrollTo({ top: 0 });
 }
-
 function nextPage() { if (curPage < pageCount - 1) showPage(curPage + 1); }
 function prevPage() { if (curPage > 0) showPage(curPage - 1); }
 
@@ -952,4 +1026,134 @@ document.addEventListener("touchend", (e) => {
   }
 }, { passive: true });
 
-updateDaily(false);
+/* ============================================================
+   Начальный экран (меню) и утреннее/вечернее правило (v10)
+   ============================================================ */
+let rulesCache = {};
+
+async function ensureRule(which) {
+  if (rulesCache[which]) return rulesCache[which];
+  try {
+    const r = await fetch("data/" + which + ".json", { cache: "no-store" });
+    if (r.ok) {
+      const data = await r.json();
+      if (data && Array.isArray(data.blocks)) {
+        rulesCache[which] = data;
+        try { localStorage.setItem(which === "utro" ? LS_RULE_UTRO : LS_RULE_VECHER, JSON.stringify(data)); } catch (e) {}
+        return data;
+      }
+    }
+  } catch (e) { /* нет файла — пробуем кэш */ }
+  try {
+    rulesCache[which] = JSON.parse(localStorage.getItem(which === "utro" ? LS_RULE_UTRO : LS_RULE_VECHER) || "null");
+  } catch (e) { rulesCache[which] = null; }
+  return rulesCache[which];
+}
+
+function ruleText(data) {
+  const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH));
+  const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE));
+  const out = [data.title, ""];
+  for (const b of data.blocks) {
+    if (b.t === "lives") {
+      // молитва о живых: если имена о здравии заполнены — чистый текст без «(имя)» и список имён
+      if (health.length) out.push(b.x, health.join("\n"), "(Поклон)", "");
+      else out.push(b.alt, "");
+    } else if (b.t === "repose") {
+      if (repose.length) out.push(b.x, repose.join("\n"), "(Поклон)", "");
+      else out.push(b.alt, "");
+    } else out.push(b.x, "");
+  }
+  return out.join("\n\n");
+}
+
+async function showRule(which) {
+  viewMode = "rule";
+  viewingManual = null;
+  viewingRule = which;
+  const seq = ++showKathSeq;
+  const data = await ensureRule(which);
+  if (seq !== showKathSeq || viewMode !== "rule" || viewingRule !== which) return;
+  const label = which === "utro" ? "Утреннее правило" : "Вечернее правило";
+  if (!data) { setStatus("Молитвы не загрузились — при первой загрузке нужна связь. Нажмите ⟳."); return; }
+  render(ruleText(data), "", label, "правило");
+  setStatus(label + ": молитвы из молитовслова азбуки.");
+}
+
+function showMenu() {
+  viewMode = "menu";
+  viewingManual = null;
+  viewingRule = null;
+  const c = document.getElementById("content");
+  c.innerHTML = "";
+  const todayStr = moscowDateStr();
+  document.getElementById("date-line").textContent = shortDate(todayStr);
+  document.getElementById("kathisma-line").textContent = "Меню";
+  const pr = document.getElementById("psalm-range-line");
+  if (pr) pr.textContent = "";
+  setStatus("Начальный экран: чтение дня или утреннее/вечернее правило");
+  const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH)).length;
+  const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE)).length;
+
+  let kathTitle = "Определится при первом обновлении";
+  let kathBtn = "Открыть чтение дня";
+  let prog = "";
+  const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
+  const kath = cached && cached.date === todayStr ? cached.kathisma : null;
+  if (kath && KATHISMA_PSLMS[kath]) {
+    const lo = KATHISMA_PSLMS[kath][0], hi = KATHISMA_PSLMS[kath][1];
+    kathTitle = "Кафизма " + kath + " — псалмы " + lo + (lo === hi ? "" : "–" + hi);
+    const prs = JSON.parse(localStorage.getItem(LS_PROGRESS) || "null");
+    if (prs && prs.date === todayStr && prs.kathisma === kath && prs.total > 1 && prs.page > 0) {
+      kathBtn = "Продолжить со страницы " + (prs.page + 1);
+      prog = '<div class="prog"><i style="width:' + Math.round(100 * (prs.page + 1) / prs.total) + '%"></i></div>' +
+             '<div class="plabel">Прочитано ' + (prs.page + 1) + ' из ' + prs.total + ' страниц</div>';
+    } else kathBtn = "Читать кафизму";
+  }
+
+  c.innerHTML =
+    '<div class="menu">' +
+    '<div class="blk date-line">' + esc(shortDate(todayStr)) + "</div>" +
+    '<div class="blk main-title">Псалтирь</div>' +
+    '<div class="blk sub">с чтением по кафизмам · чтец — ' + esc(getSettings().reader || "Маккавеев") + "</div>" +
+    '<div class="card"><div class="ct">Кафизма дня</div><div class="cs">' + esc(kathTitle) + "</div>" + prog +
+    '<button class="go" id="menu-daily">' + esc(kathBtn) + "</button></div>" +
+    '<div class="card"><div class="ct">Утреннее правило</div><div class="cs">Молитвы на начало дня (полное последование).<br>' +
+    (health ? "В молитве «Спаси, Господи…» — ваши имена о здравии (" + health + ")." : "В молитве «Спаси, Господи…» появятся имена о здравии из настроек.") +
+    '</div><button class="go gold" id="menu-utro">Читать утреннее</button></div>' +
+    '<div class="card"><div class="ct">Вечернее правило</div><div class="cs">Молитвы на сон грядущим (полное последование).<br>' +
+    (repose ? "В молитве «Упокой, Господи…» — ваши имена об упокоении (" + repose + ")." : "Покаянные молитвы дня.") +
+    '</div><button class="go" id="menu-vecher">Читать вечернее</button></div>' +
+    '<div class="menu-foot">История чтения и ручной выбор кафизмы — в настройках ⚙,<br>доп. управление — тапом по центру текста</div>' +
+    "</div>";
+  const bd = document.getElementById("menu-daily");
+  if (bd) bd.addEventListener("click", () => { viewMode = "daily"; viewingRule = null; updateDaily(true); });
+  const bu = document.getElementById("menu-utro");
+  if (bu) bu.addEventListener("click", () => showRule("utro"));
+  const bv = document.getElementById("menu-vecher");
+  if (bv) bv.addEventListener("click", () => showRule("vecher"));
+
+  // актуализируем карточку дня в фоне, без перерисовки чтения
+  (async () => {
+    try {
+      const r = await fetch("data/latest.json", { cache: "no-store" });
+      if (!r.ok) return;
+      const latest = await r.json();
+      if (viewMode !== "menu") return;
+      if (latest && latest.date === todayStr && latest.kathisma !== kath && KATHISMA_PSLMS[latest.kathisma]) {
+        const kk = latest.kathisma;
+        const cs = document.querySelector("#content .menu .card .cs");
+        if (cs) cs.textContent = "Кафизма " + kk + " — псалмы " + KATHISMA_PSLMS[kk][0] + (KATHISMA_PSLMS[kk][0] === KATHISMA_PSLMS[kk][1] ? "" : "–" + KATHISMA_PSLMS[kk][1]);
+        const btn = document.getElementById("menu-daily");
+        if (btn && kathBtn === "Открыть чтение дня") btn.textContent = "Читать кафизму";
+      }
+    } catch (e) { /* без сети — показываем кэш */ }
+  })();
+}
+
+const bMenu = document.getElementById("btn-menu");
+if (bMenu) bMenu.addEventListener("click", showMenu);
+const klTap = document.getElementById("kathisma-line");
+if (klTap) klTap.addEventListener("click", () => { if (viewMode !== "menu") showMenu(); });
+
+showMenu();
