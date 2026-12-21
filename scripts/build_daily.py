@@ -13,6 +13,7 @@
 Если сайт храма ещё показывает вчерашнее расписание, скрипт завершается
 успешно и не трогает data/latest.json (прежние данные сохраняются).
 """
+import html as html_mod
 import json
 import os
 import re
@@ -398,7 +399,138 @@ def build():
     }
 
 
+RULES_SOURCES = [
+    ("utro", "Утренние молитвы",
+     "https://azbyka.ru/molitvoslov/molitvy-utrennie-bez-tolkovanij.html"),
+    ("vecher", "Молитвы на сон грядущим",
+     "https://azbyka.ru/molitvoslov/molitvy-na-son-gryadushhim-bez-tolkovanij.html"),
+]
+
+
+def _rule_text(x):
+    x = re.sub(r"<a[^>]*>\s*\[\d+\]\s*</a>", "", x)
+    x = re.sub(r"<[^>]+>", "", x)
+    x = html_mod.unescape(x).replace("\u00a0", " ")
+    x = re.sub(r"\s+", " ", x).strip()
+    return x
+
+
+def build_rules_file(name, title, url):
+    """Раз разбирает страницу молитовслова азбуки в data/<name>.json.
+
+    Правила статичны: если сеть недоступна или разбор не удался — старый файл
+    сохраняется; при неизменившемся содержимом файл не перезаписывается
+    (крон не создаёт пустых коммитов).
+    """
+    html_src = fetch(url)
+    start = html_src.find('<section class="type-male">')
+    if start == -1:
+        raise SiteProblem(f"азбука {name}: не найдена основная секция")
+    end = len(html_src)
+    for marker in ['<div class="comments', '<footer', 'id="comments"',
+                   'class="footer', 'id="footer']:
+        j = html_src.find(marker, start)
+        if j != -1:
+            end = min(end, j)
+    html_src = html_src[start:end]
+    # вступительная ремарка идёт сразу после <section> без открывающего <p>
+    html_src = re.sub(r'(<section class="type-male">)\s*<br\s*/?>', r"\1<p>", html_src)
+    blocks = []
+    for m in re.finditer(
+            r'<h[2-4][^>]*>([\s\S]*?)</h[2-4]>|<p(?:\s+class="([^"]*)")?>([\s\S]*?)</p>',
+            html_src):
+        if m.group(1) is not None:
+            t, cls, inner = "h", None, m.group(1)
+        else:
+            t, cls, inner = "p", m.group(2) or "", m.group(3)
+        text = _rule_text(inner)
+        if not text:
+            continue
+        if t == "h":
+            text = re.sub(r"\s*[А-ЯЁа-яёA-Za-z0-9]{1,4}\.\d+:\d+\s*\)\s*$", "", text)
+            text = re.sub(r"\s*\(\s*$", "", text).strip()
+            kind = None
+            if re.match(r"^Молитва о живых\b", text):
+                kind = "lives"
+            elif re.match(r"^Молитва об? ?усопших\b", text):
+                kind = "repose"
+            blocks.append({"t": "h", "x": text, "kind": kind})
+        else:
+            if cls == "translate":
+                continue
+            if re.match(r"^Примечание См\.", text):
+                continue
+            blocks.append({"t": "p" if cls == "paint" else "note", "x": text})
+    # рекламный хвост азбуки
+    for i, b in enumerate(blocks):
+        if b["t"] == "h" and "Рекомендуем" in b["x"]:
+            blocks = blocks[:i]
+            break
+    # мужской/женский вариант на одной странице: второй раз открывается «Во и́мя Отца́»
+    openers = [i for i, b in enumerate(blocks)
+               if b["t"] == "p" and b["x"].startswith("Во и́мя Отца́")]
+    if len(openers) >= 2:
+        blocks = blocks[:openers[1]]
+    # подстрочные сноски и пояснения азбуки в хвосте — не часть последования
+    def _drop_tail_note(b):
+        if b["t"] != "note":
+            return False
+        x = b["x"]
+        return (x.startswith("Выделенные от основного текста")
+                or x.startswith("В молитвословах и богослужебных книгах")
+                or x.startswith("В церковнославянском языке нет звука")
+                or x.startswith("В Православном молитвослове")
+                or x == "Примечание"
+                or x.startswith("См. Что есть"))
+    blocks = [b for b in blocks if not _drop_tail_note(b)]
+    # молитвы с местами для имён: следующая молитва после заголовка
+    for i, b in enumerate(blocks):
+        if b["t"] == "h" and b.get("kind"):
+            for j in range(i + 1, len(blocks)):
+                if blocks[j]["t"] == "p":
+                    orig = blocks[j]["x"]
+                    x = re.sub(r"\s*\((?:и́|и)мя\)", "", orig).strip()
+                    blocks[j] = {"t": b["kind"], "x": x, "alt": orig}
+                    b["kind"] = None
+                    break
+    if not blocks or not any(b["t"] in ("h", "p") for b in blocks):
+        raise SiteProblem(f"азбука {name}: пустой разбор")
+    data = {
+        "title": title,
+        "source": url.replace("https://", ""),
+        "generated": moscow_today().isoformat(),
+        "blocks": blocks,
+    }
+    out_path = os.path.join("data", name + ".json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    payload = json.dumps(data, ensure_ascii=False, indent=1)
+    if os.path.exists(out_path):
+        try:
+            with open(out_path, encoding="utf-8") as f:
+                if f.read() == payload:
+                    print(f"ПРАВИЛА {name}: без изменений")
+                    return True
+        except Exception:
+            pass  # повреждённый старый файл — перезаписываем
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(payload)
+    n_slots = sum(1 for b in blocks if b["t"] in ("lives", "repose"))
+    print(f"ПРАВИЛА {name}: обновлено, блоков {len(blocks)}, слотов имён {n_slots}")
+    return True
+
+
+def gen_rules():
+    for name, title, url in RULES_SOURCES:
+        try:
+            build_rules_file(name, title, url)
+        except (FetchError, SiteProblem) as e:
+            print(f"ПРАВИЛА {name}: пропуск — {e}")
+        except Exception as e:
+            print(f"ПРАВИЛА {name}: пропуск — {e}")
+
+
 def main():
+    gen_rules()
     try:
         payload = build()
         if not payload["psalms_replaced"]:

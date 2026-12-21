@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert"})  # site-alert создаётся в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -230,6 +230,40 @@ check("style.css: .prayer без курсива", bool(m4) and "italic" not in m
 check("style.css: .vnum красный (#a02128)", ".vnum {" in css and "#a02128" in css)
 m5 = re.search(r"#content \{[^}]*\}", css)
 check("style.css: текст в PonomarUnicode", bool(m5) and "PonomarUnicode" in m5.group(0))
+
+print("== 12. Начальный экран и правила (v10) ==")
+check("index.html: кнопка «Меню» в доп. панели", "btn-menu" in html_ids)
+for tok in ("function showMenu", "function showRule", "function ruleText", "async function ensureRule",
+            "LS_PROGRESS", "let viewMode", "menu-daily", "menu-utro", "menu-vecher"):
+    check(f'app.js содержит {tok!r}', tok in app)
+check("app.js: приложение открывается меню, не чтением", "showMenu();" in app)
+check("app.js: ⟳ в правиле перечитывает правило", 'viewMode === "rule"' in app)
+for tok in (".menu {", ".menu .main-title", ".menu .card button.go", "#kathisma-line { cursor: pointer; }"):
+    check(f'style.css содержит {tok!r}', tok in css)
+for name in ("utro", "vecher"):
+    p = os.path.join("data", name + ".json")
+    if os.path.exists(p):
+        try:
+            d = json.load(open(p, encoding="utf-8"))
+            check(f"data/{name}.json: заголовок и блоки", bool(d.get("title")) and isinstance(d.get("blocks"), list) and len(d["blocks"]) > 20)
+            n_life = sum(1 for b in d["blocks"] if b["t"] == "lives")
+            n_rep = sum(1 for b in d["blocks"] if b["t"] == "repose")
+            if name == "utro":
+                check("data/utro.json: один слот «о живых»", n_life == 1, f"факт {n_life}")
+                check("data/utro.json: один слот «об усопших»", n_rep == 1, f"факт {n_rep}")
+                for b in d["blocks"]:
+                    if b["t"] == "lives":
+                        check("data/utro.json: в слоте нет «(имя)»", "(имя)" not in b["x"])
+                        check("data/utro.json: в alt есть «(имя)»", "(имя)" in b["alt"] or "(и́мя)" in b["alt"])
+            else:
+                check("data/vecher.json: без слотов имён", n_life == 0 and n_rep == 0, f"{n_life}/{n_rep}")
+        except Exception as e:
+            check(f"data/{name}.json: читается", False, str(e))
+    else:
+        print(f"  SKIP нет data/{name}.json")
+check("build_daily.py: генерация правил реализована", "def build_rules_file" in bd and "def gen_rules" in bd)
+check("build_daily.py: слоты имён в правилах", '"lives"' in bd and '"repose"' in bd)
+check("sw.js: правила в precache", os.path.exists("sw.js") and "data/utro.json" in read("sw.js") and "data/vecher.json" in read("sw.js"))
 
 print()
 if FAILED:
