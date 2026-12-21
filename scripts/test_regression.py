@@ -180,9 +180,19 @@ if os.path.exists("data/latest.json"):
             kath_map = ast.literal_eval(m3.group(1))
             lo, hi = kath_map[int(lj["kathisma"])]
             check(f"latest.json: псалмы соответствуют кафизме {lj['kathisma']}",
-                  psnums == list(range(lo, hi + 1)), f"в тексте: {psnums}")
+                  sorted(set(psnums)) == list(range(lo, hi + 1)), f"в тексте: {psnums}")
         except Exception as e:
             print(f"  SKIP сверка псалмов: {e}")
+    # многочастные псалмы (кафизма 17: пс. 118 в трёх статьях) — стихи не повторяются
+    vb = {}
+    for blk in lj["text"].split("\n\n"):
+        if re.match(r"^Псаломъ (\d+)$", blk.split("\n")[0]):
+            pn = int(blk.split("\n")[0].split()[1])
+            for l in blk.split("\n")[1:]:
+                if re.match(r"^[\u0400-\u04FF\uA640-\uA69F]+҃\s", l):
+                    vb.setdefault(pn, []).append(re.sub(r"^[\u0400-\u04FF\uA640-\uA69F]+҃\s+", "", l))
+    dup = {n: len(v) - len(set(v)) for n, v in vb.items() if len(v) != len(set(v))}
+    check("latest.json: стихи псалмов не повторяются (многочастные)", not dup, str(dup))
 else:
     print("  SKIP нет data/latest.json")
 
