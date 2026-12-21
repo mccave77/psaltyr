@@ -254,29 +254,35 @@ PS_OVERLINE_INLINE = {
     104: "(А҆ллилꙋ́їа.)",
 }
 
-def slavonic_psalm_lines(slav, n):
+def slavonic_psalm_lines(slav, n, start=None, end=None, with_overline=True):
     """Строки псалма как в приложении «Псалтирь»: заголовок с арабским номером,
-    надписание красным (если есть), стихи с номерами славянскими цифрами."""
+    надписание красным (если есть), стихи с номерами славянскими цифрами.
+    start/end — диапазон номеров стихов (для многочастных псалмов, кафизма 17);
+    with_overline=False — статья без надписания (оно ставится только в первой статье)."""
     rows = list(slav.get(n, []))
     lines = [f"Псаломъ {n}"]
-    zero = next((t for ln, t in rows if ln == 0), "")
-    if zero:
-        lines.append(zero)  # надписание из строки 0
     k = PS_OVERLINE_LINES.get(n, 0)  # сколько строк данных занято надписанием
-    if k:
-        lines.append(" ".join(t for ln, t in rows if 1 <= ln <= k))
+    if with_overline:
+        zero = next((t for ln, t in rows if ln == 0), "")
+        if zero:
+            lines.append(zero)  # надписание из строки 0
+        if k:
+            lines.append(" ".join(t for ln, t in rows if 1 <= ln <= k))
     inline = PS_OVERLINE_INLINE.get(n)
     rest = []
     for ln, txt in rows:
         if ln == 0 or (k and ln <= k):
             continue
         if inline and txt.startswith(inline):
-            lines.append(inline)  # надписание из первой строки — отдельной строкой
+            if with_overline:
+                lines.append(inline)  # надписание из первой строки — отдельной строкой
             rest.append((ln, txt[len(inline):]))
             inline = None
             continue
         rest.append((ln, txt))
     for ln, txt in rest:
+        if start is not None and not start <= ln - k <= end:
+            continue
         lines.append(slavonic_number(ln - k) + " " + txt)
     return lines
 
@@ -322,11 +328,44 @@ def build():
             raise RuntimeError(f"в slavonic.js нет псалма {n}")
 
     result, replaced = [], set()
+    # Многочастные псалмы: один псалом встречается в кафизме несколько раз статьями
+    # (кафизма 17 — псалом 118 в трёх статьях со славами и молитвами между ними).
+    # Славянские стихи распределяем по статьям в порядке следования, по числу стихов
+    # в каждой статье сайта; надписание — только в первой статье.
+    parts_by_num = {}
+    for idx, b in enumerate(content):
+        if re.fullmatch(r"Псаломъ (\d+)", b[0]) and len(b) >= 10 \
+                and sum(1 for x in b if re.fullmatch(r"Псаломъ (\d+)", x)) == 1:
+            parts_by_num.setdefault(int(b[0].split()[1]), []).append(idx)
+    ranges, part_pos = {}, {}
+    for n, idxs in parts_by_num.items():
+        if len(idxs) <= 1:
+            continue
+        k = PS_OVERLINE_LINES.get(n, 0)
+        total = sum(1 for ln, _ in slav[n] if ln != 0 and not (k and ln <= k))
+        counts = [len(content[i]) - 1 for i in idxs]
+        if sum(counts) != total:
+            raise SiteProblem(
+                f"статьи псалма {n} не сходятся с текстом: на сайте {sum(counts)} строк, "
+                f"в славянском тексте {total} стихов")
+        rng, s = [], 0
+        for c in counts:
+            rng.append((s + 1, s + c))
+            s += c
+        ranges[n] = rng
     for b in content:
         m = re.fullmatch(r"Псаломъ (\d+)", b[0])
         if m and len(b) >= 10:
             nums = [int(x) for x in re.findall(r"^\s*Псаломъ (\d+)\s*$", "\n".join(b), re.M)]
             if nums and all(n in slav for n in nums):
+                if len(nums) == 1 and ranges.get(nums[0]):
+                    n = nums[0]
+                    pos = part_pos.get(n, 0)
+                    part_pos[n] = pos + 1
+                    a, z = ranges[n][pos]
+                    result.append(slavonic_psalm_lines(slav, n, a, z, with_overline=(pos == 0)))
+                    replaced.add(n)
+                    continue
                 nb = []
                 for n in nums:
                     nb.extend(slavonic_psalm_lines(slav, n))
