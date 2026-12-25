@@ -855,30 +855,25 @@ function injectNames(raw) {
         break;
       }
     };
+    const patchClergy = () => {
+      for (let i = 0; i < blocks.length; i++) {
+        if (blocks[i].indexOf("патр. Алексия") === -1
+            && !blocks[i].startsWith("Помяни, Господи, Боже наш, в вере и надежди")) continue;
+        const lines = blocks[i].split("\n");
+        const have = {};
+        lines.forEach((l) => { have[l.trim()] = 1; });
+        const add = clergy.filter((n) => !have[n]);
+        if (add.length) lines.push(...add);
+        blocks[i] = lines.join("\n");
+        break;
+      }
+    };
     if (health.length) patch(HEALTH_SIG, health);
-    if (repose.length || clergy.length) patch(REPOSE_SIG, repose.concat(clergy));
+    if (repose.length) patch(REPOSE_SIG, repose);
+    if (clergy.length) patchClergy();
     text = blocks.join("\n\n");
   } catch (e) { /* без имён */ }
   return text;
-}
-
-/* ---------- Стартовый экран: плавное скрытие после первого показа текста ---------- */
-let splashDone = false;
-function hideSplash() {
-  if (splashDone) return;
-  splashDone = true;
-  const reveal = () => {
-    const s = document.getElementById("splash");
-    if (!s) return;
-    s.classList.add("splash-hide");
-    setTimeout(() => { if (s.parentNode) s.parentNode.removeChild(s); }, 700);
-  };
-  if (document.fonts && document.fonts.ready) {
-    let done = false;
-    const go = () => { if (!done) { done = true; reveal(); } };
-    document.fonts.ready.then(go).catch(go);
-    setTimeout(go, 2500);
-  } else reveal();
 }
 
 /* ---------- Постраничный режим на CSS-колонках ---------- */
@@ -968,7 +963,6 @@ function paginateCore() {
    иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
 function paginate(reset) {
   if (viewMode === "menu") return; // меню не пере-разбивается на колонки (resize/шрифт)
-  hideSplash();
   if (!readingPaged()) {
     clearColumnStyles(document.getElementById("content"));
     return;
@@ -1174,6 +1168,7 @@ function ruleText(data) {
   const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE));
   const clergy = parseNames(localStorage.getItem(LS_NAMES_CLERGY));
   let reposeUsed = false;
+  let clergyUsed = false;
   const out = [data.title, ""];
   for (const b of data.blocks) {
     if (b.t === "lives") {
@@ -1186,11 +1181,17 @@ function ruleText(data) {
         else out.push(b.alt, "");
       } else {
         reposeUsed = true;
-        const all = repose.concat(clergy);
-        if (all.length) out.push(b.x, all.join("\n"), "(Поклон)", "");
+        if (repose.length) out.push(b.x, repose.join("\n"), "(Поклон)", "");
         else out.push(b.alt, "");
       }
     } else out.push((b.t === "note" ? "///" : "") + b.x, "");
+    // священнослужители — в молитву за усопших иереев («Помяни, Господи, от жития сего отшедшия святейшия патриархи… во иерейстем же и в причте церковнем…»)
+    if (clergy.length && !clergyUsed && b.t === "p"
+        && b.x.indexOf("святе\u0301йшия патриа\u0301рхи") !== -1
+        && b.x.indexOf("иере\u0301йстем") !== -1) {
+      clergyUsed = true;
+      out.push(clergy.join("\n"), "");
+    }
   }
   return out.join("\n\n");
 }
