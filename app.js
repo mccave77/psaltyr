@@ -461,7 +461,7 @@ const verseDiv = (l) => {
    В правилах (utro/vecher) те же строки не красим: там это обычный текст. */
 const RED_FULL_RE = /^(Слава, и ныне:|Слава:|И ныне:|Трисвятое по Отче наш:)$/;
 const RED_START_RE = /^(Аллилу[иі]а|Слава Тебе, Боже|Господи, помилуй)/;
-const RED_PREFIX_RE = /^(Тропари?, глас \d+:|Таже тропари, глас \d+:|Слава:|И ныне:)\s/;
+const RED_PREFIX_RE = /^(Таже тропари, глас \d+:|Тропарь, глас \d+:|Тропари, глас \d+:|Слава:|И ныне:)\s/;
 function markLine(l) {
   if (!viewingRule) {
     const lp = l.replace(/\u0301/g, "");
@@ -546,6 +546,12 @@ function render(text, dateStr, kathisma, source) {
       inner += verses.map(verseDiv).join("");
       div.innerHTML = inner;
     } else {
+      if (lines[0] && lines[0].startsWith("///")) {
+        div.className = "blk note";
+        div.innerHTML = lines.map((l) => markLine(l.replace(/^\/\/\/ ?/, ""))).join("");
+        c.appendChild(div);
+        continue;
+      }
       const tPlain = t.replace(/\u0301/g, ""); // без ударений: молитвы правил с ударениями попадают в те же классы
       if (/^Слава:?\s*$/.test(tPlain)) div.className = "blk slava";
       else if (/^Кафизма /.test(tPlain)) div.className = "blk kathisma-title";
@@ -710,6 +716,8 @@ document.getElementById("btn-settings").addEventListener("click", () => {
   if (hn) hn.value = localStorage.getItem(LS_NAMES_HEALTH) || "";
   const rn = document.getElementById("repose-names");
   if (rn) rn.value = localStorage.getItem(LS_NAMES_REPOSE) || "";
+  const cn = document.getElementById("clergy-names");
+  if (cn) cn.value = localStorage.getItem(LS_NAMES_CLERGY) || "";
   openModal("settings-modal");
 });
 document.querySelectorAll(".close").forEach(b => b.addEventListener("click", () => closeModal(b.dataset.close)));
@@ -791,6 +799,7 @@ document.getElementById("settings-modal").addEventListener("change", (e) => {
   }
   if (e.target.id === "health-names") localStorage.setItem(LS_NAMES_HEALTH, e.target.value.trim());
   if (e.target.id === "repose-names") localStorage.setItem(LS_NAMES_REPOSE, e.target.value.trim());
+  if (e.target.id === "clergy-names") localStorage.setItem(LS_NAMES_CLERGY, e.target.value.trim());
 });
 
 
@@ -800,6 +809,7 @@ document.getElementById("settings-modal").addEventListener("change", (e) => {
 const LS_PAGER = "psalt_pager";
 const LS_NAMES_HEALTH = "psalt_names_health";
 const LS_NAMES_REPOSE = "psalt_names_repose";
+const LS_NAMES_CLERGY = "psalt_names_clergy";
 let curPage = 0;
 let pageCount = 1;
 let lastRenderArgs = null;  // [text, dateStr, kathisma, source] — исходный текст
@@ -826,7 +836,8 @@ function injectNames(raw) {
   try {
     const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH));
     const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE));
-    if (!health.length && !repose.length) return text;
+    const clergy = parseNames(localStorage.getItem(LS_NAMES_CLERGY));
+    if (!health.length && !repose.length && !clergy.length) return text;
     const blocks = text.split("\n\n");
     const patch = (sig, names) => {
       for (let i = 0; i < blocks.length; i++) {
@@ -845,7 +856,7 @@ function injectNames(raw) {
       }
     };
     if (health.length) patch(HEALTH_SIG, health);
-    if (repose.length) patch(REPOSE_SIG, repose);
+    if (repose.length || clergy.length) patch(REPOSE_SIG, repose.concat(clergy));
     text = blocks.join("\n\n");
   } catch (e) { /* без имён */ }
   return text;
@@ -928,7 +939,9 @@ function paginateCore() {
     return;
   }
   const step = inner + 32;
-  pageCount = Math.max(1, Math.round((content.scrollWidth + 32) / step));
+  // точное число колонок: контент занимает scrollWidth; лишняя пустая колонка
+  // при округлении появлялась как пустая последняя страница (v12)
+  pageCount = Math.max(1, Math.ceil(content.scrollWidth / step));
   showPage(curPage);
 }
 
@@ -1139,6 +1152,8 @@ async function ensureRule(which) {
 function ruleText(data) {
   const health = parseNames(localStorage.getItem(LS_NAMES_HEALTH));
   const repose = parseNames(localStorage.getItem(LS_NAMES_REPOSE));
+  const clergy = parseNames(localStorage.getItem(LS_NAMES_CLERGY));
+  let reposeUsed = false;
   const out = [data.title, ""];
   for (const b of data.blocks) {
     if (b.t === "lives") {
@@ -1146,9 +1161,16 @@ function ruleText(data) {
       if (health.length) out.push(b.x, health.join("\n"), "(Поклон)", "");
       else out.push(b.alt, "");
     } else if (b.t === "repose") {
-      if (repose.length) out.push(b.x, repose.join("\n"), "(Поклон)", "");
-      else out.push(b.alt, "");
-    } else out.push(b.x, "");
+      if (reposeUsed) {
+        if (repose.length) out.push(b.x, repose.join("\n"), "(Поклон)", "");
+        else out.push(b.alt, "");
+      } else {
+        reposeUsed = true;
+        const all = repose.concat(clergy);
+        if (all.length) out.push(b.x, all.join("\n"), "(Поклон)", "");
+        else out.push(b.alt, "");
+      }
+    } else out.push((b.t === "note" ? "///" : "") + b.x, "");
   }
   return out.join("\n\n");
 }
@@ -1285,6 +1307,7 @@ function showMenu() {
 
   c.innerHTML =
     '<div class="menu">' +
+    '<div class="menu-date">' + esc(todayStr) + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
     '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">' + (rOk ? "Евангелие и Апостол · обновлено сегодня" : "Евангелие и Апостол · обновление не выполнено") + "</div>" +
@@ -1294,6 +1317,17 @@ function showMenu() {
     '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div>' + badge(ruleOk("vecher")) + '</div><div class="cs">' + (ruleOk("vecher") ? "молитвы на сон грядущим" : "не загружены — нужна связь") + "</div>" +
     '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
     "</div>";
+  // дата — строго на одной строке: шрифт уменьшается до влезания
+  const dateEl = document.querySelector(".menu-date");
+  if (dateEl) {
+    dateEl.style.whiteSpace = "nowrap";
+    let fs = 30.5;
+    dateEl.style.fontSize = fs + "px";
+    while (dateEl.scrollWidth > dateEl.clientWidth && fs > 18) {
+      fs -= 0.5;
+      dateEl.style.fontSize = fs + "px";
+    }
+  }
   const bd = document.getElementById("menu-daily");
   if (bd) bd.addEventListener("click", () => {
     viewMode = "daily";

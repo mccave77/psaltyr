@@ -85,6 +85,8 @@ select {
 #page-indicator { white-space: nowrap; }
 .blk { margin: 0 0 14px; }
 .blk.slavonic { font-family: "Noto Serif", Georgia, serif; }
+/* пояснения к молитвам — бледнее молитвенного текста */
+.blk.note, .blk.note .ln { color: #99938a; font-style: italic; }
 .block-title {
   color: var(--accent); font-weight: bold; margin: 18px 0 8px;
   border-bottom: 1px solid #d8d0c2; padding-bottom: 4px;
@@ -158,20 +160,26 @@ input, textarea {
 /* ---------- Начальный экран (меню) ---------- */
 /* v12: компактные карточки меню — все разделы на одном экране, статусы обновления и отметки «прочитано» */
 /* v12.4: карточки шире (поля вполовину) и шрифт ещё +30% поверх v12.1 */
+/* v12.5: дата перед карточками; названия +20%, кнопки -30%, описания темнее */
 .menu { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; padding: 8px 6px 16px; }
+.menu-date {
+  font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
+  font-weight: bold; color: var(--accent); font-size: 30.5px; line-height: 1.2;
+  margin: 2px 6px 10px; text-align: left; white-space: nowrap;
+}
 .menu .card {
   background: #fff; border: 1px solid #e5ddce; border-radius: 10px;
   padding: 8px 11px 10px; margin: 6px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 .menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 25.5px; line-height: 1.22; }
-.menu .card .cs { color: var(--muted); font-size: 19.5px; margin-top: 3px; line-height: 1.35; }
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 30.5px; line-height: 1.18; }
+.menu .card .cs { color: #45423c; font-size: 19.5px; margin-top: 3px; line-height: 1.35; }
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
 .menu .card button.go {
   margin-top: 6px; border: none; background: var(--accent); color: #fff;
-  padding: 8px 14px; border-radius: 8px; font-size: 23.5px; cursor: pointer; width: 100%;
+  padding: 7px 14px; border-radius: 8px; font-size: 16.5px; cursor: pointer; width: 100%;
   position: relative;
 }
 .menu .card button.go.gold { background: var(--gold); }
