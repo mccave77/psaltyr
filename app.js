@@ -34,6 +34,7 @@ const LS_LISTS = "psalt_lists_"; // + номер кафизмы
 const LS_PROGRESS = "psalt_progress";      // позиция чтения дня: {date, kathisma, page, total}
 const LS_RULE_UTRO = "psalt_rule_utro";     // кэш утреннего правила (офлайн)
 const LS_RULE_VECHER = "psalt_rule_vecher"; // кэш вечернего правила (офлайн)
+const LS_READINGS = "psalt_readings";      // кэш чтений дня (офлайн)
 
 /* ---------- Утилиты ---------- */
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -446,9 +447,9 @@ function saveToday(entry) {
 let curKath = 1;
 let viewingManual = null; // номер кафизмы, открытой вручную: ⟳ обновляет её списки, не возвращая к чтению дня
 let showKathSeq = 0;      // защита от гонки: фоновая загрузка списков не перекрывает более новый выбор
-let viewMode = "daily";   // menu | daily | kathisma | rule — где мы сейчас
+let viewMode = "daily";   // menu | daily | kathisma | rule | readings — где мы сейчас
 let viewingRule = null;   // "utro" | "vecher" — открытое правило; ⟳ перечитывает его
-const VERSE_RE = /^[\u0400-\u04FF\uA640-\uA69F]+҃\s/; // строка начинается с буквенной цифры + титло
+const VERSE_RE = /^(?:[\u0400-\u04FF\uA640-\uA69F]+҃|\d+:\d+)\s/; // строка начинается с буквенной цифры + титло или номера стиха «гл:ст» (чтения дня)
 
 let inNamesList = false;
 const STOP_RE = /^(Псаломъ|Слава|И ныне:|Псалтирь|Трисвятое|Таже|Господи|Приидите|Благодарим|и яко Благ|Темже милостив|\(Поклон)/;
@@ -532,8 +533,8 @@ function render(text, dateStr, kathisma, source) {
       const tPlain = t.replace(/\u0301/g, ""); // без ударений: молитвы правил с ударениями попадают в те же классы
       if (/^Слава:?\s*$/.test(tPlain)) div.className = "blk slava";
       else if (/^Кафизма /.test(tPlain)) div.className = "blk kathisma-title";
-      else if (/^(Утренние молитвы|Молитвы на сон грядущим)$/.test(tPlain)) { div.className = "blk kathisma-title"; inNamesList = false; }
-      else if (t.length < 120 && /^(Молитва|Начало обычное|Тропари|Песнь|Символ веры|Окончание молитв|Молитвенное призывание)/.test(tPlain)) { div.className = "blk block-title"; inNamesList = false; }
+      else if (/^(Утренние молитвы|Молитвы на сон грядущим|Чтения дня)$/.test(tPlain)) { div.className = "blk kathisma-title"; inNamesList = false; }
+      else if (t.length < 120 && /^(Молитва|Начало обычное|Тропари|Песнь|Символ веры|Окончание молитв|Молитвенное призывание|Апостол:|Евангелие:|Ветхий Завет:)/.test(tPlain)) { div.className = "blk block-title"; inNamesList = false; }
       else if (/^(Милосердный Господи|Помяни, Господи|Спаси, Господи|Упокой, Господи)/.test(tPlain)) {
         div.className = "blk list-header";
         div.innerHTML = lineDiv(lines[0]);
@@ -559,7 +560,7 @@ function render(text, dateStr, kathisma, source) {
         if (STOP_RE.test(t)) inNamesList = false;
         div.className = inNamesList ? "blk names" : "blk";
       }
-      div.innerHTML = lines.map(lineDiv).join("");
+      div.innerHTML = lines.map((l) => VERSE_RE.test(l) ? verseDiv(l) : lineDiv(l)).join("");
     }
     c.appendChild(div);
   }
@@ -663,6 +664,21 @@ document.getElementById("btn-update").addEventListener("click", () => {
       render(ruleText(data), "", label, "правило");
       setStatus(label + " перечитано с текущими именами из настроек.");
     } else showRule(which);
+    return;
+  }
+  // в чтениях дня ⟳ перезагружает файл месяца
+  if (viewMode === "readings") {
+    const ds = moscowISODate();
+    setStatus("Загружаю чтения дня…");
+    ensureReadings(ds, true).then((day) => {
+      if (viewMode !== "readings") return;
+      if (day) {
+        render(readingsText(day), moscowDateStr(), "Чтения дня", "чтения дня");
+        setStatus("Чтения дня обновлены.");
+      } else {
+        setStatus("Чтения дня недоступны: нет сети и кэша за этот день.");
+      }
+    });
     return;
   }
   updateDaily(true);
@@ -1082,6 +1098,78 @@ async function showRule(which) {
   setStatus(label + ": молитвы из молитовслова азбуки.");
 }
 
+/* ---------- Чтения дня: Евангелие и Апостол по зачалам (v11) ---------- */
+let readingsCache = null; // {date, data} — чтения текущего дня
+let showReadingsSeq = 0;
+
+function moscowISODate() {
+  const d = new Date(Date.now() + (180 + new Date().getTimezoneOffset()) * 60000);
+  return d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
+}
+
+function readingsFileFor(ds) {
+  return "data/readings-" + ds.slice(0, 7) + ".json";
+}
+
+function readingsLabel(k) {
+  return k === "ev" ? "Евангелие" : (k === "vt" ? "Ветхий Завет" : "Апостол");
+}
+
+function readingsText(day) {
+  const out = ["Чтения дня", ""];
+  for (const ln of day.s || []) out.push(ln, "");
+  for (const sec of day.sec || []) {
+    out.push(readingsLabel(sec.k) + ": " + (sec.r || []).join(", ") + " — " + sec.b, "");
+    for (const v of sec.v || []) out.push(v[0] + ":" + v[1] + " " + v[2]);
+    out.push("");
+  }
+  return out.join("\n\n");
+}
+
+async function fetchReadingsDay(ds) {
+  const r = await fetch(readingsFileFor(ds), { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const data = await r.json();
+  const day = data && data.days ? data.days[ds] : null;
+  if (!day) return null;
+  try { localStorage.setItem(LS_READINGS, JSON.stringify({ date: ds, data: day })); } catch (e) {}
+  return day;
+}
+
+// force=true — ⟳: перечитать файл месяца, даже если кэш в памяти или localStorage
+async function ensureReadings(ds, force) {
+  if (!force && readingsCache && readingsCache.date === ds) return readingsCache.data;
+  if (force) readingsCache = null;
+  let day = null;
+  try { day = await fetchReadingsDay(ds); } catch (e) { /* сеть недоступна — офлайн-кэш */ }
+  if (!day) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(LS_READINGS) || "null");
+      if (cached && cached.date === ds) day = cached.data;
+    } catch (e) {}
+  }
+  if (day) readingsCache = { date: ds, data: day };
+  return day;
+}
+
+async function showReadings() {
+  viewMode = "readings";
+  viewingManual = null;
+  viewingRule = null;
+  const seq = ++showReadingsSeq;
+  setStatus("Загружаю чтения дня…");
+  const ds = moscowISODate();
+  const day = await ensureReadings(ds, false);
+  if (seq !== showReadingsSeq || viewMode !== "readings") return;
+  if (!day) {
+    render("Чтения дня недоступны\n\nНет сети, и в кэше нет данных за этот день. Проверьте связь и обновите ⟳.", "", "Чтения дня", "чтения дня");
+    setStatus("Чтения дня недоступны офлайн.");
+    return;
+  }
+  render(readingsText(day), moscowDateStr(), "Чтения дня", "чтения дня");
+  setStatus("Чтения дня — Евангелие и Апостол по зачалам (Азбука веры).");
+}
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1119,6 +1207,8 @@ function showMenu() {
     '<div class="menu">' +
     '<div class="card"><div class="ct">Кафизма дня</div><div class="cs">' + esc(kathTitle) + "</div>" + prog +
     '<button class="go" id="menu-daily">' + esc(kathBtn) + "</button></div>" +
+    '<div class="card"><div class="ct">Чтения дня</div><div class="cs">Евангелие и Апостол по зачалам</div>' +
+    '<button class="go" id="menu-readings">Читать</button></div>' +
     '<div class="card"><div class="ct">Утреннее правило</div>' +
     '<button class="go gold" id="menu-utro">Читать</button></div>' +
     '<div class="card"><div class="ct">Вечернее правило</div>' +
@@ -1126,6 +1216,8 @@ function showMenu() {
     "</div>";
   const bd = document.getElementById("menu-daily");
   if (bd) bd.addEventListener("click", () => { viewMode = "daily"; viewingRule = null; updateDaily(true); });
+  const br = document.getElementById("menu-readings");
+  if (br) br.addEventListener("click", () => showReadings());
   const bu = document.getElementById("menu-utro");
   if (bu) bu.addEventListener("click", () => showRule("utro"));
   const bv = document.getElementById("menu-vecher");
