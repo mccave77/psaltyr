@@ -313,6 +313,27 @@ check("scripts/build_readings.py: генератор чтений на мест�
 if os.path.exists("sw.js"):
     check("sw.js: месячные чтения не в precache (грузятся по мере использования)", "readings-" not in read("sw.js"))
 
+print("== 14. Компактное меню, статусы, красные молитвенные строки, отметки прочитанного (v12) ==")
+app = read("app.js")
+for tok in ("LS_DONE", "function markDone", "function doneState", "function sectionId",
+            "RED_FULL_RE", "RED_START_RE", "RED_PREFIX_RE", "function markLine",
+            "let resumePage", "m-red", "badge-ok", "badge-bad", "chead",
+            "Продолжить со страницы", "Читать заново", "обновлено сегодня", "обновление не выполнено",
+            "addEventListener(\"scroll\"", "showPage(Math.min(p, pageCount - 1))"):
+    check("app.js: " + tok, tok in app)
+check("app.js: тост «Начальный экран» убран (v12)", "Начальный экран: чтение дня" not in app)
+check("app.js: тост «Данные на сегодня… собраны» убран (v12)", "setStatus(\"Данные на сегодня" not in app)
+check("app.js: тост чтений при входе убран (v12)", "Загружаю чтения дня…" not in app.split("async function showReadings")[1].split("function showMenu")[0] if "async function showReadings" in app else False)
+check("app.js: полоса прогресса меню убрана (компакт)", "plabel\">Прочитано" not in app)
+check("app.js: красные строки только не в правилах", "if (!viewingRule)" in app)
+if os.path.exists("style.css"):
+    css = read("style.css")
+    for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".badge-ok", ".badge-bad",
+                ".chead", ".tick", "span.mark", "#a02128"):
+        check("style.css: " + tok, tok in css)
+    check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
+    check("style.css: компактные карточки (v12)", "padding: 7px 11px 9px" in css and "font-size: 15.5px" in css)
+
 print()
 if FAILED:
     print(f"ПРОВАЛЕНО ПРОВЕРОК: {len(FAILED)}")
