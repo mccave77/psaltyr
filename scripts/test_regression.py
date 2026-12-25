@@ -332,7 +332,9 @@ if os.path.exists("style.css"):
                 ".chead", ".tick", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
-    check("style.css: компактные карточки (v12)", "padding: 7px 11px 9px" in css and "font-size: 15.5px" in css)
+    check("style.css: компактные карточки (v12), шрифты +30% и широкие карточки (v12.4)",
+          "padding: 8px 6px 16px" in css and "font-size: 25.5px" in css and "font-size: 19.5px" in css
+          and "font-size: 23.5px" in css and "width: 27px; height: 27px" in css)
 
 print()
 if FAILED:
