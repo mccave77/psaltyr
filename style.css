@@ -87,6 +87,45 @@ select {
 .blk.slavonic { font-family: "Noto Serif", Georgia, serif; }
 /* пояснения к молитвам — бледнее молитвенного текста */
 .blk.note, .blk.note .ln { color: #99938a; font-style: italic; }
+
+/* ---------- Стартовый экран (сплэш) ----------
+   Бесшовно продолжает системный сплэш PWA: тот же фон #faf7f2 и та же иконка-круг.
+   Скрывается после первого показа текста (hideSplash) или по страховке 14 с.
+   Анимация: 8 золотых лучей (по числу концов восьмиконечного креста)
+   вращаются вокруг круга по часовой стрелке, крест мягко пульсирует. */
+#splash {
+  position: fixed; inset: 0; z-index: 9999;
+  background: #faf7f2;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .55s ease;
+  animation: s-fadeout .55s ease 14s forwards;
+}
+#splash.splash-hide { opacity: 0; pointer-events: none; }
+@keyframes s-fadeout { to { opacity: 0; visibility: hidden; } }
+
+.s-circle {
+  position: relative; width: 132px; height: 132px; border-radius: 50%;
+  box-shadow: 0 0 34px rgba(30, 58, 95, .18);
+  animation: s-pulse 2.6s ease-in-out infinite;
+}
+.s-circle img { width: 100%; height: 100%; display: block; }
+@keyframes s-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+
+.s-burst {
+  position: absolute; width: 184px; height: 184px; border-radius: 50%;
+  background: conic-gradient(#d4af37 0deg 14deg, transparent 14deg 45deg,
+    #d4af37 45deg 59deg, transparent 59deg 90deg,
+    #d4af37 90deg 104deg, transparent 104deg 135deg,
+    #d4af37 135deg 149deg, transparent 149deg 180deg,
+    #d4af37 180deg 194deg, transparent 194deg 225deg,
+    #d4af37 225deg 239deg, transparent 239deg 270deg,
+    #d4af37 270deg 284deg, transparent 284deg 315deg,
+    #d4af37 315deg 329deg, transparent 329deg 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 62px, #000 63px, #000 90px, transparent 91px);
+  mask: radial-gradient(circle, transparent 62px, #000 63px, #000 90px, transparent 91px);
+  animation: s-spin 1.6s linear infinite;
+}
+@keyframes s-spin { to { transform: rotate(360deg); } }
 .block-title {
   color: var(--accent); font-weight: bold; margin: 18px 0 8px;
   border-bottom: 1px solid #d8d0c2; padding-bottom: 4px;

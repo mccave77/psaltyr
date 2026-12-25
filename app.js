@@ -862,6 +862,25 @@ function injectNames(raw) {
   return text;
 }
 
+/* ---------- Стартовый экран: плавное скрытие после первого показа текста ---------- */
+let splashDone = false;
+function hideSplash() {
+  if (splashDone) return;
+  splashDone = true;
+  const reveal = () => {
+    const s = document.getElementById("splash");
+    if (!s) return;
+    s.classList.add("splash-hide");
+    setTimeout(() => { if (s.parentNode) s.parentNode.removeChild(s); }, 700);
+  };
+  if (document.fonts && document.fonts.ready) {
+    let done = false;
+    const go = () => { if (!done) { done = true; reveal(); } };
+    document.fonts.ready.then(go).catch(go);
+    setTimeout(go, 2500);
+  } else reveal();
+}
+
 /* ---------- Постраничный режим на CSS-колонках ---------- */
 const baseRender = render;
 let resumePage = null; // v12: восстановление «Продолжить со страницы N»
@@ -949,6 +968,7 @@ function paginateCore() {
    иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
 function paginate(reset) {
   if (viewMode === "menu") return; // меню не пере-разбивается на колонки (resize/шрифт)
+  hideSplash();
   if (!readingPaged()) {
     clearColumnStyles(document.getElementById("content"));
     return;

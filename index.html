@@ -9,6 +9,16 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" class="splash-b" aria-hidden="true">
+  <div class="s-burst"></div>
+  <div class="s-circle"><img src="icons/icon-192.png" alt="Псалтирь"></div>
+</div>
+<script>
+setTimeout(function () {
+  var s = document.getElementById("splash");
+  if (s) s.classList.add("splash-hide");
+}, 14000);
+</script>
 <div id="topbar" class="topbar">
   <div class="tb-info"><span id="date-line">…</span><span id="kathisma-line">…</span></div>
   <div class="tb-actions">
