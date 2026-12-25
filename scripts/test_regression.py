@@ -233,6 +233,7 @@ check("style.css: текст в PonomarUnicode", bool(m5) and "PonomarUnicode" i
 
 print("== 12. Начальный экран и правила (v10) ==")
 check("index.html: кнопка «Меню» в доп. панели", "btn-menu" in html_ids)
+check("index.html: поле «Священнослужители» в настройках (v12.5)", "clergy-names" in html_ids)
 for tok in ("function showMenu", "function showRule", "function ruleText", "async function ensureRule",
             "LS_PROGRESS", "let viewMode", "menu-view", "menu-daily", "menu-utro", "menu-vecher"):
     check(f'app.js содержит {tok!r}', tok in app)
@@ -326,15 +327,21 @@ check("app.js: тост «Данные на сегодня… собраны» �
 check("app.js: тост чтений при входе убран (v12)", "Загружаю чтения дня…" not in app.split("async function showReadings")[1].split("function showMenu")[0] if "async function showReadings" in app else False)
 check("app.js: полоса прогресса меню убрана (компакт)", "plabel\">Прочитано" not in app)
 check("app.js: красные строки только не в правилах", "if (!viewingRule)" in app)
+check("app.js: дата на главном экране (.menu-date)", '<div class="menu-date">' in app)
+check("app.js: дата на одной строке (подгонка шрифта)", 'dateEl.style.whiteSpace = "nowrap"' in app)
+check("app.js: список священнослужителей (v12.5)", "psalt_names_clergy" in app and "clergy-names" in "".join([app]))
+check("app.js: священнослужители в конец первого блока об упокоении", "reposeUsed" in app)
+check("app.js: пояснения правил бледнее (маркер ///)", 'b.t === "note" ? "///" : ""' in app and '"blk note"' in app)
 if os.path.exists("style.css"):
     css = read("style.css")
     for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".badge-ok", ".badge-bad",
                 ".chead", ".tick", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
-    check("style.css: компактные карточки (v12), шрифты +30% и широкие карточки (v12.4)",
-          "padding: 8px 6px 16px" in css and "font-size: 25.5px" in css and "font-size: 19.5px" in css
-          and "font-size: 23.5px" in css and "width: 27px; height: 27px" in css)
+    check("style.css: компактные карточки + дата + пояснения (v12.5)",
+          "padding: 8px 6px 16px" in css and "font-size: 30.5px" in css and "font-size: 19.5px" in css
+          and "font-size: 16.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
+          and ".blk.note" in css and "color: #45423c" in css)
 
 print()
 if FAILED:
