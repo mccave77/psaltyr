@@ -97,7 +97,10 @@ select {
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
-.blk > .ln { break-inside: avoid; margin: 0; }
+/* v12.3: iOS Safari не разрезает блок, если у всех строк break-inside:avoid —
+   выталкивал псалмы и молитвы целиком (пустые страницы, «1/78» вместо «1/43»).
+   Строки текста разрезаются по линиям текста, как в печатных изданиях */
+.blk > .ln { margin: 0; }
 .names { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; line-height: 1.32; }
 .kathisma-title, .psalm-header, .overtext, .slava, .date-line, .psalm-range, .list-header { overflow-wrap: anywhere; }
 .psalm {
@@ -154,32 +157,32 @@ input, textarea {
 
 /* ---------- Начальный экран (меню) ---------- */
 /* v12: компактные карточки меню — все разделы на одном экране, статусы обновления и отметки «прочитано» */
-/* v12.2: шрифт карточек меню задаём явно — как в тексте кафизм */
-.menu { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; padding: 8px 12px 18px; }
+/* v12.4: карточки шире (поля вполовину) и шрифт ещё +30% поверх v12.1 */
+.menu { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; padding: 8px 6px 16px; }
 .menu .card {
   background: #fff; border: 1px solid #e5ddce; border-radius: 10px;
   padding: 8px 11px 10px; margin: 6px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 .menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 19.5px; line-height: 1.25; }
-.menu .card .cs { color: var(--muted); font-size: 15px; margin-top: 3px; line-height: 1.4; }
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 25.5px; line-height: 1.22; }
+.menu .card .cs { color: var(--muted); font-size: 19.5px; margin-top: 3px; line-height: 1.35; }
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
 .menu .card button.go {
   margin-top: 6px; border: none; background: var(--accent); color: #fff;
-  padding: 6px 14px; border-radius: 8px; font-size: 18px; cursor: pointer; width: 100%;
+  padding: 8px 14px; border-radius: 8px; font-size: 23.5px; cursor: pointer; width: 100%;
   position: relative;
 }
 .menu .card button.go.gold { background: var(--gold); }
 .menu .card button.go .tick {
   position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-  color: #8ef0a8; font-weight: bold; font-size: 16px;
+  color: #8ef0a8; font-weight: bold; font-size: 21px;
 }
 .badge-ok, .badge-bad {
-  width: 21px; height: 21px; border-radius: 50%; flex-shrink: 0;
+  width: 27px; height: 27px; border-radius: 50%; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 15px; font-weight: bold;
+  color: #fff; font-size: 19.5px; font-weight: bold;
 }
 .badge-ok { background: var(--ok); }
 .badge-bad { background: var(--bad); }
