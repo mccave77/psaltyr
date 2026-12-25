@@ -234,6 +234,8 @@ check("style.css: текст в PonomarUnicode", bool(m5) and "PonomarUnicode" i
 print("== 12. Начальный экран и правила (v10) ==")
 check("index.html: кнопка «Меню» в доп. панели", "btn-menu" in html_ids)
 check("index.html: поле «Священнослужители» в настройках (v12.5)", "clergy-names" in html_ids)
+check("index.html: сплэш с 8 лучами (вариант B)", "id=\"splash\"" in open("index.html", encoding="utf-8").read()
+      and "splash-b" in open("index.html", encoding="utf-8").read())
 for tok in ("function showMenu", "function showRule", "function ruleText", "async function ensureRule",
             "LS_PROGRESS", "let viewMode", "menu-view", "menu-daily", "menu-utro", "menu-vecher"):
     check(f'app.js содержит {tok!r}', tok in app)
@@ -332,6 +334,7 @@ check("app.js: дата на одной строке (подгонка шриф�
 check("app.js: список священнослужителей (v12.5)", "psalt_names_clergy" in app and "clergy-names" in "".join([app]))
 check("app.js: священнослужители в конец первого блока об упокоении", "reposeUsed" in app)
 check("app.js: пояснения правил бледнее (маркер ///)", 'b.t === "note" ? "///" : ""' in app and '"blk note"' in app)
+check("app.js: сплэш скрыт после первого показа (hideSplash в paginate)", "function hideSplash" in app and "hideSplash();" in app)
 if os.path.exists("style.css"):
     css = read("style.css")
     for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".badge-ok", ".badge-bad",
@@ -342,6 +345,8 @@ if os.path.exists("style.css"):
           "padding: 8px 6px 16px" in css and "font-size: 30.5px" in css and "font-size: 19.5px" in css
           and "font-size: 16.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
           and ".blk.note" in css and "color: #45423c" in css)
+    check("style.css: сплэш — 8 золотых лучей (вариант B)", ".s-burst" in css and "conic-gradient" in css
+          and "s-spin" in css and "#faf7f2" in css)
 
 print()
 if FAILED:
