@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -264,6 +264,54 @@ for name in ("utro", "vecher"):
 check("build_daily.py: генерация правил реализована", "def build_rules_file" in bd and "def gen_rules" in bd)
 check("build_daily.py: слоты имён в правилах", '"lives"' in bd and '"repose"' in bd)
 check("sw.js: правила в precache", os.path.exists("sw.js") and "data/utro.json" in read("sw.js") and "data/vecher.json" in read("sw.js"))
+
+print("== 13. Чтения дня — Евангелие и Апостол (v11) ==")
+for tok in ("function showReadings", "function readingsText", "function readingsFileFor",
+            "async function fetchReadingsDay", "async function ensureReadings", "function moscowISODate",
+            "LS_READINGS", "menu-readings", '"readings"', "data/readings-"):
+    check(f'app.js содержит {tok!r}', tok in app)
+check("app.js: карточка «Чтения дня» в меню", "Чтения дня" in app)
+check("app.js: ⟳ в чтениях перечитывает файл месяца", 'viewMode === "readings"' in app)
+check("app.js: номера стихов «гл:ст» распознаются как стихи", "\\d+:\\d+" in app)
+check("app.js: метки Евангелие/Апостол/Ветхий Завет", "Евангелие" in app and "Апостол" in app and "Ветхий Завет" in app)
+rd_files = sorted(p for p in (os.listdir("data") if os.path.isdir("data") else [])
+                  if re.match(r"^readings-\d{4}-\d{2}\.json$", p))
+if rd_files:
+    ok = True
+    total_days = 0
+    for p in rd_files:
+        try:
+            d = json.load(open(os.path.join("data", p), encoding="utf-8"))
+        except Exception as e:
+            check(f"data/{p}: читается", False, str(e)); ok = False; continue
+        days = d.get("days") or {}
+        total_days += len(days)
+        for ds, day in days.items():
+            if not (day.get("s") or []):
+                check(f"data/{p}: {ds} — подзаголовок дня", False, "пусто"); ok = False
+            for sec in day.get("sec") or []:
+                if not sec.get("b") or not sec.get("v"):
+                    check(f"data/{p}: {ds} — секция с книгой и стихами", False, str(sec)[:80]); ok = False
+                if sec.get("k") not in ("ap", "ev", "vt"):
+                    check(f"data/{p}: {ds} — вид чтения", False, str(sec.get("k"))); ok = False
+    check("data/readings-*: все дни с подзаголовком и секциями", ok, f"{len(rd_files)} файлов, {total_days} дней")
+    try:
+        import datetime as _dt
+        cur = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=3)))
+        curf = "data/readings-" + cur.strftime("%Y-%m") + ".json"
+        if os.path.exists(curf):
+            dcur = json.load(open(curf, encoding="utf-8"))
+            check("data/readings-*: чтения за сегодня есть", cur.strftime("%Y-%m-%d") in (dcur.get("days") or {}),
+                  cur.strftime("%Y-%m-%d"))
+        else:
+            check("data/readings-*: файл текущего месяца", False, curf)
+    except Exception as e:
+        print(f"  SKIP проверка сегодняшнего месяца: {e}")
+else:
+    print("  SKIP нет data/readings-*.json")
+check("scripts/build_readings.py: генератор чтений на месте", os.path.exists("scripts/build_readings.py"))
+if os.path.exists("sw.js"):
+    check("sw.js: месячные чтения не в precache (грузятся по мере использования)", "readings-" not in read("sw.js"))
 
 print()
 if FAILED:
