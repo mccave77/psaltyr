@@ -4,6 +4,8 @@
   --accent: #1e3a5f;
   --gold: #b8952e;
   --muted: #7a736a;
+  --ok: #2e7d32;
+  --bad: #b3261e;
   --font-size: 18px;
 }
 @font-face {
@@ -114,10 +116,12 @@ select {
   text-align: center; color: #a02128;
   margin: 2px 0 6px;
 }
-.slava { text-align: center; font-weight: bold; color: #8a1f1f; letter-spacing: .5px; }
+.slava { text-align: center; font-weight: bold; color: #a02128; letter-spacing: .5px; }
 .list-header { color: var(--accent); font-weight: 600; margin: 10px 0 4px; }
 .prayer { color: #444; margin: 6px 0; }
 .vnum { color: #a02128; }
+.m-red { color: #a02128; text-align: center; }
+span.mark { color: #a02128; }
 .frag-cont { margin: 0; }
 .note { color: var(--muted); font-size: .9em; font-style: italic; }
 
@@ -149,20 +153,34 @@ input, textarea {
 .hist-item b { color: var(--accent); }
 
 /* ---------- Начальный экран (меню) ---------- */
-.menu { padding: 14px 16px 28px; }
+/* v12: компактные карточки меню — все разделы на одном экране, статусы обновления и отметки «прочитано» */
+.menu { padding: 8px 12px 20px; }
 .menu .card {
-  background: #fff; border: 1px solid #e5ddce; border-radius: 14px;
-  padding: 14px 16px; margin: 12px 0; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.06);
+  background: #fff; border: 1px solid #e5ddce; border-radius: 10px;
+  padding: 7px 11px 9px; margin: 7px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
-.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 1.12em; }
-.menu .card .cs { color: var(--muted); font-size: 0.86em; margin-top: 5px; line-height: 1.45; }
-.menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 12px; overflow: hidden; }
+.menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 15.5px; line-height: 1.25; }
+.menu .card .cs { color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+.menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
-.menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 5px; }
+.menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
 .menu .card button.go {
-  margin-top: 12px; border: none; background: var(--accent); color: #fff;
-  padding: 9px 18px; border-radius: 9px; font-size: 15px; cursor: pointer; width: 100%;
+  margin-top: 7px; border: none; background: var(--accent); color: #fff;
+  padding: 6px 12px; border-radius: 8px; font-size: 14.5px; cursor: pointer; width: 100%;
+  position: relative;
 }
 .menu .card button.go.gold { background: var(--gold); }
+.menu .card button.go .tick {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  color: #8ef0a8; font-weight: bold; font-size: 13px;
+}
+.badge-ok, .badge-bad {
+  width: 17px; height: 17px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 12px; font-weight: bold;
+}
+.badge-ok { background: var(--ok); }
+.badge-bad { background: var(--bad); }
 #kathisma-line { cursor: pointer; }
 body.menu-view #content { height: auto; overflow: visible; padding-bottom: 24px; }

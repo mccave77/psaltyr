@@ -34,7 +34,8 @@ const LS_LISTS = "psalt_lists_"; // + номер кафизмы
 const LS_PROGRESS = "psalt_progress";      // позиция чтения дня: {date, kathisma, page, total}
 const LS_RULE_UTRO = "psalt_rule_utro";     // кэш утреннего правила (офлайн)
 const LS_RULE_VECHER = "psalt_rule_vecher"; // кэш вечернего правила (офлайн)
-const LS_READINGS = "psalt_readings";      // кэш чтений дня (офлайн)
+const LS_READINGS = "psalt_readings";
+const LS_DONE = "psalt_done"; // v12: отметки «прочитано» за сегодня: {date, done:{daily,readings,utro,vecher}}      // кэш чтений дня (офлайн)
 
 /* ---------- Утилиты ---------- */
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -351,11 +352,6 @@ async function updateDaily(force) {
     saveToday({ date: latest.date, kathisma: latest.kathisma, text: latest.text, source: "автообновление", ts: Date.now() });
     render(latest.text, latest.date, latest.kathisma, "автообновлённый файл");
     clearSiteAlert();
-    let moscow = (latest.generated_at || "").slice(0, 16).replace("T", " ");
-    try {
-      moscow = new Date(latest.generated_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-    } catch (e) { /* показываем как есть */ }
-    setStatus("Данные на сегодня (" + todayStr + "), собраны " + moscow + " МСК");
     return;
   }
 
@@ -461,6 +457,26 @@ const verseDiv = (l) => {
   return '<div class="ln"><span class="vnum">' + esc(m[0].trim()) + "</span> " + esc(l.slice(m[0].length)) + "</div>";
 };
 
+/* v12: красные молитвенные строки в кафизмах — как подзаголовки псалмов.
+   В правилах (utro/vecher) те же строки не красим: там это обычный текст. */
+const RED_FULL_RE = /^(Слава, и ныне:|Слава:|И ныне:|Трисвятое по Отче наш:)$/;
+const RED_START_RE = /^(Аллилу[иі]а|Слава Тебе, Боже|Господи, помилуй)/;
+const RED_PREFIX_RE = /^(Тропари?, глас \d+:|Таже тропари, глас \d+:|Слава:|И ныне:)\s/;
+function markLine(l) {
+  if (!viewingRule) {
+    const lp = l.replace(/\u0301/g, "");
+    if (RED_FULL_RE.test(lp) || RED_START_RE.test(lp)) {
+      return '<div class="ln m-red">' + esc(l) + "</div>";
+    }
+    const pm = RED_PREFIX_RE.exec(lp);
+    if (pm) {
+      const cut = pm[1].length;
+      return '<div class="ln"><span class="mark">' + esc(l.slice(0, cut)) + "</span>" + esc(l.slice(cut)) + "</div>";
+    }
+  }
+  return VERSE_RE.test(l) ? verseDiv(l) : lineDiv(l);
+}
+
 function shortDate(s) {
   const W = { "Понедельник": "Пн", "Вторник": "Вт", "Среда": "Ср", "Четверг": "Чт", "Пятница": "Пт", "Суббота": "Сб", "Воскресенье": "Вс" };
   const M = { "января": "01", "февраля": "02", "марта": "03", "апреля": "04", "мая": "05", "июня": "06", "июля": "07", "августа": "08", "сентября": "09", "октября": "10", "ноября": "11", "декабря": "12" };
@@ -560,7 +576,7 @@ function render(text, dateStr, kathisma, source) {
         if (STOP_RE.test(t)) inNamesList = false;
         div.className = inNamesList ? "blk names" : "blk";
       }
-      div.innerHTML = lines.map((l) => VERSE_RE.test(l) ? verseDiv(l) : lineDiv(l)).join("");
+      div.innerHTML = lines.map((l) => markLine(l)).join("");
     }
     c.appendChild(div);
   }
@@ -837,6 +853,38 @@ function injectNames(raw) {
 
 /* ---------- Постраничный режим на CSS-колонках ---------- */
 const baseRender = render;
+let resumePage = null; // v12: восстановление «Продолжить со страницы N»
+function applyResume() {
+  if (resumePage == null) return;
+  const p = resumePage;
+  resumePage = null;
+  if (pageCount > 1 && p > 0) showPage(Math.min(p, pageCount - 1));
+}
+
+/* v12: отметки «прочитано» — для зелёных галочек на кнопках меню */
+function sectionId() {
+  if (viewMode === "rule" && viewingRule) return viewingRule;
+  if (viewMode === "readings") return "readings";
+  if (viewMode === "daily") return "daily";
+  return null;
+}
+function markDone(section) {
+  if (!section) return;
+  try {
+    const ds = moscowISODate();
+    const cur = JSON.parse(localStorage.getItem(LS_DONE) || "null");
+    const d = cur && cur.date === ds ? cur : { date: ds, done: {} };
+    d.done[section] = true;
+    localStorage.setItem(LS_DONE, JSON.stringify(d));
+  } catch (e) { /* без отметок */ }
+}
+function doneState(section) {
+  try {
+    const ds = moscowISODate();
+    const cur = JSON.parse(localStorage.getItem(LS_DONE) || "null");
+    return !!(cur && cur.date === ds && cur.done && cur.done[section]);
+  } catch (e) { return false; }
+}
 
 function contentInner(content) {
   const cs = getComputedStyle(content);
@@ -896,6 +944,7 @@ function paginate(reset) {
   baseRender(lastInjected, lastRenderArgs[1], lastRenderArgs[2], lastRenderArgs[3]);
   if (reset !== false) curPage = 0;
   paginateCore();
+  applyResume();
 }
 
 function showPage(n) {
@@ -907,6 +956,7 @@ function showPage(n) {
     curPage = 0;
   }
   updateIndicator();
+  if (pageCount > 1 && curPage >= pageCount - 1) markDone(sectionId());
   if (viewMode === "daily" && lastRenderArgs) {
     // запоминаем позицию чтения дня — для карточки «Продолжить» в меню
     try {
@@ -917,6 +967,23 @@ function showPage(n) {
 }
 function nextPage() { if (curPage < pageCount - 1) showPage(curPage + 1); }
 function prevPage() { if (curPage > 0) showPage(curPage - 1); }
+
+/* v12: в режиме прокрутки конец контента тоже считается «прочитано» */
+(function () {
+  const c = document.getElementById("content");
+  if (!c) return;
+  let scTimer = null;
+  c.addEventListener("scroll", () => {
+    if (scTimer) return;
+    scTimer = setTimeout(() => {
+      scTimer = null;
+      if (viewMode === "menu") return;
+      try {
+        if (c.scrollHeight - c.scrollTop - c.clientHeight < 60) markDone(sectionId());
+      } catch (e) { /* без отметок */ }
+    }, 400);
+  }, { passive: true });
+})();
 
 /* режим чтения: класс на body + перерисовка последнего текста */
 function applyMode() {
@@ -946,6 +1013,7 @@ function applyMode() {
     base(lastInjected, dateStr, kathisma, source);
     curPage = 0;
     try { paginateCore(); } catch (e) { /* если страницы не собрались — прокрутка */ }
+    try { applyResume(); } catch (e) { /* без восстановления */ }
   };
 
   /* перерисовка при смене шрифта: всегда заново из исходного текста */
@@ -1095,7 +1163,6 @@ async function showRule(which) {
   const label = which === "utro" ? "Утреннее правило" : "Вечернее правило";
   if (!data) { setStatus("Молитвы не загрузились — при первой загрузке нужна связь. Нажмите ⟳."); return; }
   render(ruleText(data), "", label, "правило");
-  setStatus(label + ": молитвы из молитовслова азбуки.");
 }
 
 /* ---------- Чтения дня: Евангелие и Апостол по зачалам (v11) ---------- */
@@ -1157,17 +1224,14 @@ async function showReadings() {
   viewingManual = null;
   viewingRule = null;
   const seq = ++showReadingsSeq;
-  setStatus("Загружаю чтения дня…");
   const ds = moscowISODate();
   const day = await ensureReadings(ds, false);
   if (seq !== showReadingsSeq || viewMode !== "readings") return;
   if (!day) {
     render("Чтения дня недоступны\n\nНет сети, и в кэше нет данных за этот день. Проверьте связь и обновите ⟳.", "", "Чтения дня", "чтения дня");
-    setStatus("Чтения дня недоступны офлайн.");
     return;
   }
   render(readingsText(day), moscowDateStr(), "Чтения дня", "чтения дня");
-  setStatus("Чтения дня — Евангелие и Апостол по зачалам (Азбука веры).");
 }
 
 function showMenu() {
@@ -1185,37 +1249,60 @@ function showMenu() {
   document.getElementById("kathisma-line").textContent = "Меню";
   const pr = document.getElementById("psalm-range-line");
   if (pr) pr.textContent = "";
-  setStatus("Начальный экран: чтение дня или утреннее/вечернее правило");
 
-  let kathTitle = "Определится при первом обновлении";
-  let kathBtn = "Открыть чтение дня";
-  let prog = "";
+  const badge = (ok) => '<span class="' + (ok ? "badge-ok" : "badge-bad") + '">' + (ok ? "✓" : "✕") + "</span>";
+  const tick = (sec) => (doneState(sec) ? '<span class="tick">✓</span>' : "");
+
+  // статус «Кафизма дня»: в кэше есть сборка за сегодня
   const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
-  const kath = cached && cached.date === todayStr ? cached.kathisma : null;
+  const kathOk = !!(cached && cached.date === todayStr);
+  const kath = kathOk ? cached.kathisma : null;
+  let kathTitle = "Определится при первом обновлении";
+  let kathBtn = "Читать кафизму";
   if (kath && KATHISMA_PSLMS[kath]) {
     const lo = KATHISMA_PSLMS[kath][0], hi = KATHISMA_PSLMS[kath][1];
     kathTitle = "Кафизма " + kath + " — псалмы " + lo + (lo === hi ? "" : "–" + hi);
     const prs = JSON.parse(localStorage.getItem(LS_PROGRESS) || "null");
     if (prs && prs.date === todayStr && prs.kathisma === kath && prs.total > 1 && prs.page > 0) {
-      kathBtn = "Продолжить со страницы " + (prs.page + 1);
-      prog = '<div class="prog"><i style="width:' + Math.round(100 * (prs.page + 1) / prs.total) + '%"></i></div>' +
-             '<div class="plabel">Прочитано ' + (prs.page + 1) + ' из ' + prs.total + ' страниц</div>';
-    } else kathBtn = "Читать кафизму";
+      kathBtn = doneState("daily") ? "Читать заново" : "Продолжить со страницы " + (prs.page + 1);
+    }
   }
+  const kathSub = kathTitle + " · " + (kathOk ? "обновлено сегодня" : "обновление не выполнено");
+
+  // статус «Чтения дня»: сегодняшний день есть в данных месяца
+  let rOk = false;
+  try {
+    const r = JSON.parse(localStorage.getItem(LS_READINGS) || "null");
+    rOk = !!(r && r.date === moscowISODate());
+  } catch (e) {}
+
+  // статус правил: файл доступен (кэш или данные в памяти)
+  const ruleOk = (which) => {
+    if (rulesCache[which]) return true;
+    try { return !!JSON.parse(localStorage.getItem(which === "utro" ? LS_RULE_UTRO : LS_RULE_VECHER) || "null"); }
+    catch (e) { return false; }
+  };
 
   c.innerHTML =
     '<div class="menu">' +
-    '<div class="card"><div class="ct">Кафизма дня</div><div class="cs">' + esc(kathTitle) + "</div>" + prog +
-    '<button class="go" id="menu-daily">' + esc(kathBtn) + "</button></div>" +
-    '<div class="card"><div class="ct">Чтения дня</div><div class="cs">Евангелие и Апостол по зачалам</div>' +
-    '<button class="go" id="menu-readings">Читать</button></div>' +
-    '<div class="card"><div class="ct">Утреннее правило</div>' +
-    '<button class="go gold" id="menu-utro">Читать</button></div>' +
-    '<div class="card"><div class="ct">Вечернее правило</div>' +
-    '<button class="go" id="menu-vecher">Читать</button></div>' +
+    '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
+    '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">' + (rOk ? "Евангелие и Апостол · обновлено сегодня" : "Евангелие и Апостол · обновление не выполнено") + "</div>" +
+    '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div>' + badge(ruleOk("utro")) + '</div><div class="cs">' + (ruleOk("utro") ? "обычные утренние молитвы" : "не загружены — нужна связь") + "</div>" +
+    '<button class="go gold" id="menu-utro">Читать' + tick("utro") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div>' + badge(ruleOk("vecher")) + '</div><div class="cs">' + (ruleOk("vecher") ? "молитвы на сон грядущим" : "не загружены — нужна связь") + "</div>" +
+    '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
     "</div>";
   const bd = document.getElementById("menu-daily");
-  if (bd) bd.addEventListener("click", () => { viewMode = "daily"; viewingRule = null; updateDaily(true); });
+  if (bd) bd.addEventListener("click", () => {
+    viewMode = "daily";
+    viewingRule = null;
+    // «Продолжить со страницы N»: позиция восстанавливается после пагинации (v12)
+    const prs = JSON.parse(localStorage.getItem(LS_PROGRESS) || "null");
+    resumePage = (prs && prs.date === todayStr && prs.kathisma === kath && prs.total > 1 && prs.page > 0 && prs.page < prs.total - 1 && !doneState("daily")) ? prs.page : null;
+    updateDaily(true);
+  });
   const br = document.getElementById("menu-readings");
   if (br) br.addEventListener("click", () => showReadings());
   const bu = document.getElementById("menu-utro");
@@ -1230,12 +1317,18 @@ function showMenu() {
       if (!r.ok) return;
       const latest = await r.json();
       if (viewMode !== "menu") return;
-      if (latest && latest.date === todayStr && latest.kathisma !== kath && KATHISMA_PSLMS[latest.kathisma]) {
+      if (latest && latest.date === todayStr && KATHISMA_PSLMS[latest.kathisma]) {
         const kk = latest.kathisma;
-        const cs = document.querySelector("#content .menu .card .cs");
-        if (cs) cs.textContent = "Кафизма " + kk + " — псалмы " + KATHISMA_PSLMS[kk][0] + (KATHISMA_PSLMS[kk][0] === KATHISMA_PSLMS[kk][1] ? "" : "–" + KATHISMA_PSLMS[kk][1]);
-        const btn = document.getElementById("menu-daily");
-        if (btn && kathBtn === "Открыть чтение дня") btn.textContent = "Читать кафизму";
+        const card = document.querySelector("#content .menu .card");
+        if (!card) return;
+        const bg = card.querySelector(".badge-ok, .badge-bad");
+        if (bg && !kathOk) { bg.className = "badge-ok"; bg.textContent = "✓"; }
+        const cs = card.querySelector(".cs");
+        if (cs) cs.textContent = "Кафизма " + kk + " — псалмы " + KATHISMA_PSLMS[kk][0] + (KATHISMA_PSLMS[kk][0] === KATHISMA_PSLMS[kk][1] ? "" : "–" + KATHISMA_PSLMS[kk][1]) + " · обновлено сегодня";
+        if (!kath) {
+          const btn = card.querySelector("button.go");
+          if (btn) btn.innerHTML = doneState("daily") ? 'Читать заново<span class="tick">✓</span>' : "Читать кафизму";
+        }
       }
     } catch (e) { /* без сети — показываем кэш */ }
   })();
