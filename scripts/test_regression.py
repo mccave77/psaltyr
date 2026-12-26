@@ -328,6 +328,8 @@ check("app.js: тост «Данные на сегодня… собраны» �
 check("app.js: тост чтений при входе убран (v12)", "Загружаю чтения дня…" not in app.split("async function showReadings")[1].split("function showMenu")[0] if "async function showReadings" in app else False)
 check("app.js: полоса прогресса меню убрана (компакт)", "plabel\">Прочитано" not in app)
 check("app.js: красные строки только не в правилах", "if (!viewingRule)" in app)
+check("app.js: чтения дня — фоновой проверка в меню (v12.6)", "fetchReadingsDay(ds)" in app.split("function showMenu")[1])
+check("app.js: правила без бейджей готовности (v12.6)", "badge(ruleOk" not in app and "const ruleOk" not in app)
 check("app.js: дата на главном экране (.menu-date)", '<div class="menu-date">' in app)
 check("app.js: дата на одной строке (подгонка шрифта)", 'dateEl.style.whiteSpace = "nowrap"' in app)
 check("app.js: список священнослужителей (v12.5)", "psalt_names_clergy" in app and "clergy-names" in "".join([app]))
