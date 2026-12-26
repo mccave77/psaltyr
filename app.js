@@ -1312,19 +1312,12 @@ function showMenu() {
   }
   const kathSub = kathTitle + " · " + (kathOk ? "обновлено сегодня" : "обновление не выполнено");
 
-  // статус «Чтения дня»: сегодняшний день есть в данных месяца
+  // статус «Чтения дня»: сегодняшний день есть в данных месяца (или был открыт)
   let rOk = false;
   try {
     const r = JSON.parse(localStorage.getItem(LS_READINGS) || "null");
     rOk = !!(r && r.date === moscowISODate());
   } catch (e) {}
-
-  // статус правил: файл доступен (кэш или данные в памяти)
-  const ruleOk = (which) => {
-    if (rulesCache[which]) return true;
-    try { return !!JSON.parse(localStorage.getItem(which === "utro" ? LS_RULE_UTRO : LS_RULE_VECHER) || "null"); }
-    catch (e) { return false; }
-  };
 
   c.innerHTML =
     '<div class="menu">' +
@@ -1333,9 +1326,9 @@ function showMenu() {
     '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">' + (rOk ? "Евангелие и Апостол · обновлено сегодня" : "Евангелие и Апостол · обновление не выполнено") + "</div>" +
     '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
-    '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div>' + badge(ruleOk("utro")) + '</div><div class="cs">' + (ruleOk("utro") ? "обычные утренние молитвы" : "не загружены — нужна связь") + "</div>" +
+    '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div></div><div class="cs">' + "обычные утренние молитвы" + "</div>" +
     '<button class="go gold" id="menu-utro">Читать' + tick("utro") + "</button></div>" +
-    '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div>' + badge(ruleOk("vecher")) + '</div><div class="cs">' + (ruleOk("vecher") ? "молитвы на сон грядущим" : "не загружены — нужна связь") + "</div>" +
+    '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div></div><div class="cs">' + "молитвы на сон грядущим" + "</div>" +
     '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
     "</div>";
   // дата — строго на одной строке: шрифт уменьшается до влезания
@@ -1385,6 +1378,24 @@ function showMenu() {
           if (btn) btn.innerHTML = doneState("daily") ? 'Читать заново<span class="tick">✓</span>' : "Читать кафизму";
         }
       }
+    } catch (e) { /* без сети — показываем кэш */ }
+  })();
+
+  // чтения дня: фоновой загрузкой файла месяца — бейдж показывает реальное состояние
+  (async () => {
+    try {
+      const ds = moscowISODate();
+      const day = await fetchReadingsDay(ds);
+      if (!day) return;
+      readingsCache = { date: ds, data: day };
+      if (viewMode !== "menu") return;
+      const cards = document.querySelectorAll("#content .menu .card");
+      const rc = cards[1];
+      if (!rc) return;
+      const bg = rc.querySelector(".badge-ok, .badge-bad");
+      if (bg) { bg.className = "badge-ok"; bg.textContent = "✓"; }
+      const cs = rc.querySelector(".cs");
+      if (cs && !rOk) cs.textContent = "Евангелие и Апостол · обновлено сегодня";
     } catch (e) { /* без сети — показываем кэш */ }
   })();
 }
