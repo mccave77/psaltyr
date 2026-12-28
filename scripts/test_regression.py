@@ -329,6 +329,12 @@ check("app.js: тост чтений при входе убран (v12)", "За�
 check("app.js: полоса прогресса меню убрана (компакт)", "plabel\">Прочитано" not in app)
 check("app.js: красные строки только не в правилах", "if (!viewingRule)" in app)
 check("app.js: чтения дня — фоновой проверка в меню (v12.6)", "fetchReadingsDay(ds)" in app.split("function showMenu")[1])
+check("app.js: окончание молитвы после имён — цветом «Милосердый Господи» (v12.7)",
+      "/^(и всех заповедавших|и яко Благ|Темже милостив)/" in app and "tailIdx" in app)
+check("slavonic.js: «посмѣют ми ся» раздельно (v12.7)",
+      "посмѣю́т ми сѧ" in read("slavonic.js") and "посмѣю́тмисѧ" not in read("slavonic.js"))
+check("slavonic.js: «порадуют ми ся» раздельно (v12.7)",
+      "пора́дꙋют ми сѧ" in read("slavonic.js") and "пора́дꙋютмисѧ" not in read("slavonic.js"))
 check("app.js: правила без бейджей готовности (v12.6)", "badge(ruleOk" not in app and "const ruleOk" not in app)
 check("app.js: дата на главном экране (.menu-date)", '<div class="menu-date">' in app)
 check("app.js: дата на одной строке (подгонка шрифта)", 'dateEl.style.whiteSpace = "nowrap"' in app)
