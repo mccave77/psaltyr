@@ -573,10 +573,49 @@ function render(text, dateStr, kathisma, source) {
       else if (inNamesList) {
         // в списке имён остаёмся в шрифте имён до маркера конца списка —
         // добавленные свои имена не должны переключать стиль у последующих блоков
-        if (STOP_RE.test(t)) { inNamesList = false; div.className = "blk prayer"; }
+        const tailIdx = lines.findIndex((l) => l.indexOf("и всех заповедавших нам молитися о них.") !== -1);
+        if (tailIdx !== -1) {
+          // имя и окончание молитвы слиты одной строкой — разделяем:
+          // имя остаётся в шрифте имён, окончание — цветом «Милосердый Господи»
+          const m2 = /^(.*\S) (и всех заповедавших нам молитися о них\..*)$/.exec(lines[tailIdx]);
+          const head = lines.slice(0, tailIdx).filter((l) => l.trim());
+          if (head.length) {
+            const dn = document.createElement("div");
+            dn.className = "blk names";
+            dn.innerHTML = head.map(lineDiv).join("");
+            c.appendChild(dn);
+          }
+          if (m2) {
+            const dn2 = document.createElement("div");
+            dn2.className = "blk names";
+            dn2.innerHTML = lineDiv(m2[1]);
+            c.appendChild(dn2);
+            const dt = document.createElement("div");
+            dt.className = "blk list-header";
+            dt.innerHTML = lineDiv(m2[2]);
+            c.appendChild(dt);
+          } else {
+            const dt = document.createElement("div");
+            dt.className = "blk list-header";
+            dt.innerHTML = lineDiv(lines[tailIdx]);
+            c.appendChild(dt);
+          }
+          const rest = lines.slice(tailIdx + 1).filter((l) => l.trim());
+          if (rest.length) {
+            const dn3 = document.createElement("div");
+            dn3.className = "blk names";
+            dn3.innerHTML = rest.map(lineDiv).join("");
+            c.appendChild(dn3);
+          }
+          inNamesList = false;
+          continue;
+        }
+        if (/^(и всех заповедавших|и яко Благ|Темже милостив)/.test(t)) { inNamesList = false; div.className = "blk list-header"; }
+        else if (STOP_RE.test(t)) { inNamesList = false; div.className = "blk prayer"; }
         else div.className = "blk names";
       }
-      else if (/^(и всех заповедавших|и яко Благ|Темже милостив|Приидите)/.test(t)) { div.className = "blk prayer"; inNamesList = false; }
+      else if (/^(и всех заповедавших|и яко Благ|Темже милостив)/.test(t)) { div.className = "blk list-header"; inNamesList = false; }
+      else if (/^Приидите/.test(t)) { div.className = "blk prayer"; inNamesList = false; }
       else if (t.length > 250) { div.className = "blk psalm"; inNamesList = false; }
       else {
         if (STOP_RE.test(t)) inNamesList = false;
