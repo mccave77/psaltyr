@@ -36,6 +36,7 @@ const LS_RULE_UTRO = "psalt_rule_utro";     // кэш утреннего пра�
 const LS_RULE_VECHER = "psalt_rule_vecher"; // кэш вечернего правила (офлайн)
 const LS_READINGS = "psalt_readings";
 const LS_DONE = "psalt_done"; // v12: отметки «прочитано» за сегодня: {date, done:{daily,readings,utro,vecher,prayer_<id>}}
+const LS_DATA = "psalt_data_"; // v12.9.4: офлайн-кэш данных «Каноны и акафисты»: psalt_data_<name>
 
 /* ---------- Молитвы на потребу (v12.9) ---------- */
 // sched: [[месяц 1-12, день]] — дни, когда молитва читается обязательно (в timeLabel).
@@ -1478,6 +1479,94 @@ function openPrayer(id) {
   });
 }
 
+/* ---------- Каноны и акафисты дня, часы, Причастие (v12.9.4) ---------- */
+const DOW_RU = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+let dataCache = {};
+
+async function ensureData(name) {
+  if (dataCache[name]) return dataCache[name];
+  try {
+    const r = await fetch("data/" + name + ".json", { cache: "no-store" });
+    if (r.ok) {
+      const data = await r.json();
+      if (data) {
+        dataCache[name] = data;
+        try { localStorage.setItem(LS_DATA + name, JSON.stringify(data)); } catch (e) {}
+        return data;
+      }
+    }
+  } catch (e) { /* нет файла — пробуем кэш */ }
+  try {
+    dataCache[name] = JSON.parse(localStorage.getItem(LS_DATA + name) || "null");
+  } catch (e) { dataCache[name] = null; }
+  return dataCache[name];
+}
+
+function renderList(title, items, backFn) {
+  viewMode = "prayers";
+  viewingManual = null;
+  viewingRule = null;
+  const c = document.getElementById("content");
+  clearColumnStyles(c);
+  document.body.classList.remove("menu-view");
+  document.body.classList.add("flow-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = "—";
+  const pr = document.getElementById("psalm-range-line");
+  if (pr) pr.textContent = "";
+  document.getElementById("date-line").textContent = shortDate(moscowDateStr());
+  document.getElementById("kathisma-line").textContent = title;
+  let html = '<div class="flow"><div class="kathisma-title">' + esc(title) + "</div>";
+  for (const it of items) {
+    html += '<div class="pitem" data-sec="' + esc(it.sec) + '"><div><div class="pname">' + esc(it.name) +
+      (doneState(it.sec) ? '<span class="tick-done">✓</span>' : "") +
+      '</div><div class="psub">' + esc(it.sub) + '</div></div><div class="parrow">›</div></div>';
+  }
+  html += "</div>";
+  c.innerHTML = html;
+  setBack(true, backFn || (() => showMenu()));
+  window.scrollTo({ top: 0 });
+  c.querySelectorAll(".pitem").forEach((el) => el.addEventListener("click", () => {
+    const it = items.find((x) => x.sec === el.dataset.sec);
+    if (it) it.act();
+  }));
+}
+
+function showCanonics() {
+  const dow = new Date().getDay();
+  renderList("Каноны и акафисты", [
+    { sec: "canon", name: "Канон дня", sub: DOW_RU[dow], act: () => openRuleView("kanony", "canon", dow, () => showCanonics()) },
+    { sec: "akathist", name: "Акафист дня", sub: DOW_RU[dow], act: () => openRuleView("akafisty", "akathist", dow, () => showCanonics()) },
+    { sec: "hours", name: "Молитвы по часам", sub: "1-й, 3-й, 6-й и 9-й час", act: () => showHours() },
+    { sec: "prichastie", name: "Правило ко Причастию", sub: "каноны и последование", act: () => openRuleView("prichastie", "prichastie", null, () => showCanonics()) },
+  ], () => showMenu());
+}
+
+function showHours() {
+  renderList("Молитвы по часам", [
+    { sec: "hours_h1", name: "Час первый", sub: "≈ 7:00", act: () => openRuleView("chasy", "hours_h1", "h1", () => showCanonics()) },
+    { sec: "hours_h3", name: "Час третий", sub: "≈ 9:00", act: () => openRuleView("chasy", "hours_h3", "h3", () => showCanonics()) },
+    { sec: "hours_h6", name: "Час шестой", sub: "≈ 12:00", act: () => openRuleView("chasy", "hours_h6", "h6", () => showCanonics()) },
+    { sec: "hours_h9", name: "Час девятый", sub: "≈ 15:00", act: () => openRuleView("chasy", "hours_h9", "h9", () => showCanonics()) },
+  ], () => showCanonics());
+}
+
+async function openRuleView(file, doneKey, subKey, backFn) {
+  viewMode = "rule";
+  viewingManual = null;
+  viewingRule = doneKey;
+  const seq = ++showKathSeq;
+  const root = await ensureData(file);
+  if (seq !== showKathSeq || viewMode !== "rule" || viewingRule !== doneKey) return;
+  if (!root) { setStatus("Тексты не загрузились — при первой загрузке нужна связь. Нажмите ⟳."); return; }
+  let doc;
+  if (root.blocks) doc = root; // цельный документ (Последование ко Причастию)
+  else doc = subKey ? root[subKey] : root[String(new Date().getDay())]; // часы — по ключу, каноны/акафисты — по дню недели
+  if (!doc || !Array.isArray(doc.blocks)) { setStatus("Тексты не загрузились — при первой загрузке нужна связь. Нажмите ⟳."); return; }
+  render(ruleText(doc), "", doc.title, "канон");
+  setBack(true, backFn || (() => showMenu()));
+}
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1540,6 +1629,9 @@ function showMenu() {
     '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Молитвы на потребу</div></div><div class="cs">в полночь 19.09 и 21.11</div>' +
     '<button class="go" id="menu-prayers">Читать' + (dueN ? '<span class="due">' + dueN + "</span>" : "") + "</button></div>" +
+    // порядок v12.9.4: … → Молитвы на потребу → Каноны и акафисты
+    '<div class="card"><div class="chead"><div class="ct">Каноны и акафисты</div></div><div class="cs">канон и акафист дня · часы · Причастие</div>' +
+    '<button class="go" id="menu-canonics">Читать</button></div>' +
     "</div>";
   setBack(false);
   const dateEl = document.querySelector(".menu-date");
@@ -1569,6 +1661,8 @@ function showMenu() {
   if (bv) bv.addEventListener("click", () => showRule("vecher"));
   const bp = document.getElementById("menu-prayers");
   if (bp) bp.addEventListener("click", () => showPrayers());
+  const bc = document.getElementById("menu-canonics");
+  if (bc) bc.addEventListener("click", () => showCanonics());
   const rm = document.getElementById("menu-remind");
   if (rm) rm.addEventListener("click", () => openPrayer(rm.dataset.pr));
 
