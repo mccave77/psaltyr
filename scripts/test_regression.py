@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "btn-pray-done", "menu-remind"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -342,14 +342,34 @@ check("app.js: список священнослужителей (v12.5)", "psal
 check("app.js: священнослужители в конец первого блока об упокоении (патр. Алексия)", "патр. Алексия" in app)
 check("app.js: священнослужители в молитву за усопших иереев (правило)", "святе\\u0301йшия патриа\\u0301рхи" in app)
 check("app.js: пояснения правил бледнее (маркер ///)", 'b.t === "note" ? "///" : ""' in app and '"blk note"' in app)
+
+print("== 15. Молитвы на потребу (v12.9) ==")
+for tok in ("const PRAYERS", "function showPrayers", "function openPrayer", "function prayersDue",
+            "function prayerDue", "function schedLabel", "sched: [[9, 19], [11, 21]]",
+            "Молитва Архистратигу Михаилу", "menu-prayers", "btn-pray-done",
+            "Отметить прочитанной", "О здравии:", "в полночь (00:00)", "setBack(false)", "flow-view"):
+    check("app.js: " + tok, tok in app)
+iu = app.find('id="menu-utro"')
+id_ = app.find('id="menu-daily"')
+ir = app.find('id="menu-readings"')
+iv = app.find('id="menu-vecher"')
+ip = app.find('id="menu-prayers"')
+check("app.js: порядок меню — утро → кафизма → чтения → вечер → молитвы",
+      0 < iu < id_ < ir < iv < ip, f"{iu},{id_},{ir},{iv},{ip}")
+check("app.js: бейдж молитв — цифра в правом углу кнопки", '<span class="due">' in app)
+check("app.js: молитва открывается по названию в списке", "openPrayer(el.dataset.pr)" in app)
+check("app.js: напоминание за 15 минут накануне (v12.9)", "function prayerReminder" in app and '"menu-remind"' in app and "Через 15 минут" in app)
+check("index.html: кнопка «‹ Назад» на месте", 'id="btn-back"' in html)
+for tok in (".due {", ".pitem {", ".pname {", ".psub {", ".tick-done", ".btn-accent", "body.flow-view #content", ".remind {", ".r-t"):
+    check("style.css: " + tok, tok in css)
 if os.path.exists("style.css"):
     css = read("style.css")
     for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".badge-ok", ".badge-bad",
                 ".chead", ".tick", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
-    check("style.css: компактные карточки + дата + пояснения (v12.5)",
-          "padding: 8px 6px 16px" in css and "font-size: 30.5px" in css and "font-size: 19.5px" in css
+    check("style.css: компактные карточки + дата (v12.5/v12.9 — уплотнение после макета)",
+          "padding: 2px 6px 8px" in css and "font-size: 30.5px" in css and "font-size: 19.5px" in css
           and "font-size: 16.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
           and ".blk.note" in css and "color: #45423c" in css)
     check("style.css: сплэш убран (возврат к обычной загрузке)", "#splash" not in css and ".s-burst" not in css)
