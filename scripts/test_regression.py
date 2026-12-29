@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "btn-pray-done", "menu-remind"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -370,11 +370,49 @@ if os.path.exists("style.css"):
                 ".chead", ".tick", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
-    check("style.css: компактные карточки + дата (v12.5/v12.9 — уплотнение после макета)",
-          "padding: 2px 6px 8px" in css and "font-size: 30.5px" in css and "font-size: 19.5px" in css
-          and "font-size: 16.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
+    check("style.css: компактные карточки + дата (v12.5/v12.9.4 — 6 карточек на экране)",
+          "padding: 1px 6px 6px" in css and "font-size: 27px" in css and "font-size: 17px" in css
+          and "font-size: 15.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
           and ".blk.note" in css and "color: #45423c" in css)
     check("style.css: сплэш убран (возврат к обычной загрузке)", "#splash" not in css and ".s-burst" not in css)
+
+print("== 16. Каноны и акафисты дня, часы, Причастие (v12.9.4) ==")
+for tok in ("const LS_DATA", "psalt_data_", "async function ensureData(name)", "function renderList(",
+            "function showCanonics()", "function showHours()", "async function openRuleView(file, doneKey, subKey, backFn)",
+            'id="menu-canonics"', "const DOW_RU", "Канон дня", "Акафист дня", "Молитвы по часам",
+            "Правило ко Причастию", "openRuleView(\"kanony\", \"canon\", dow", "openRuleView(\"akafisty\", \"akathist\", dow",
+            'openRuleView("chasy", "hours_h1"', "openRuleView(\"prichastie\", \"prichastie\"",
+            "Тексты не загрузились"):
+    check("app.js: " + tok, tok in app)
+iu = app.find('id="menu-utro"')
+id_ = app.find('id="menu-daily"')
+ir = app.find('id="menu-readings"')
+iv = app.find('id="menu-vecher"')
+ip = app.find('id="menu-prayers"')
+ibc = app.find('id="menu-canonics"')
+check("app.js: порядок меню — … молитвы → каноны (v12.9.4)", 0 < iu < id_ < ir < iv < ip < ibc, f"{iu},{id_},{ir},{iv},{ip},{ibc}")
+# данные: каноны/акафисты по дням недели (0 = воскресенье), часы h1/h3/h6/h9, причастие — блоки
+DATA_FILES = {"kanony.json": None, "akafisty.json": None, "chasy.json": ("h1", "h3", "h6", "h9"), "prichastie.json": None}
+for fname, keys in DATA_FILES.items():
+    pth = os.path.join("data", fname)
+    ok = os.path.exists(pth)
+    doc = None
+    if ok:
+        try:
+            doc = json.loads(read(pth))
+        except Exception:
+            ok = False
+    if ok and keys is None and fname == "prichastie.json":
+        ok = isinstance(doc, dict) and isinstance(doc.get("blocks"), list) and len(doc["blocks"]) > 0
+    elif ok and keys is None:
+        ok = isinstance(doc, dict) and sorted(doc.keys()) == [str(i) for i in range(7)]
+        if ok:
+            ok = all(isinstance(doc[str(i)], dict) and isinstance(doc[str(i)].get("blocks"), list) and doc[str(i)]["blocks"] for i in range(7))
+    elif ok and keys is not None:
+        ok = isinstance(doc, dict) and all(isinstance(doc.get(k), dict) and isinstance(doc[k].get("blocks"), list) and doc[k]["blocks"] for k in keys)
+    check("data/" + fname + ": структура " + ("дни недели 0–6" if keys is None and fname != "prichastie.json" else ""), ok, "файл есть: " + str(os.path.exists(pth)))
+check("app.js: свайп назад из нового чтения — тоже действует (v12.9.4)",
+      "viewMode !== \"menu\" && viewMode !== \"prayers\" && dx > 55" in app)
 
 print()
 if FAILED:
