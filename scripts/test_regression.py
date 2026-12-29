@@ -348,7 +348,8 @@ for tok in ("const PRAYERS", "function showPrayers", "function openPrayer", "fun
             "function prayerDue", "function schedLabel", "sched: [[9, 19], [11, 21]]",
             "Молитва Архистратигу Михаилу", "Молитва за усопших Архангелу Михаилу", "mihail-usopshie",
             "inline-repose", "LS_NAMES_REPOSE", "menu-prayers", "btn-pray-done",
-            "Отметить прочитанной", "О здравии:", "в полночь (00:00)", "setBack(false)", "flow-view"):
+            "Отметить прочитанной", "О здравии:", "в полночь (00:00)", "setBack(false)", "flow-view",
+            "curPage > 0) prevPage()", "else if (viewMode === \"rule\") showMenu()", "viewMode === \"prayer\") { if (dx > 0) showMenu()"):
     check("app.js: " + tok, tok in app)
 iu = app.find('id="menu-utro"')
 id_ = app.find('id="menu-daily"')
