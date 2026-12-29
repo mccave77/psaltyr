@@ -35,7 +35,33 @@ const LS_PROGRESS = "psalt_progress";      // позиция чтения дня
 const LS_RULE_UTRO = "psalt_rule_utro";     // кэш утреннего правила (офлайн)
 const LS_RULE_VECHER = "psalt_rule_vecher"; // кэш вечернего правила (офлайн)
 const LS_READINGS = "psalt_readings";
-const LS_DONE = "psalt_done"; // v12: отметки «прочитано» за сегодня: {date, done:{daily,readings,utro,vecher}}      // кэш чтений дня (офлайн)
+const LS_DONE = "psalt_done"; // v12: отметки «прочитано» за сегодня: {date, done:{daily,readings,utro,vecher,prayer_<id>}}
+
+/* ---------- Молитвы на потребу (v12.9) ---------- */
+// sched: [[месяц 1-12, день]] — дни, когда молитва читается обязательно (в timeLabel).
+// Бейдж на кнопке главного экрана появляется только в эти дни; исчезает,
+// когда все молитвы дня отмечены прочитанными.
+const PRAYERS = [
+  {
+    id: "mihail",
+    title: "Молитва Архистратигу Михаилу",
+    sched: [[9, 19], [11, 21]],
+    timeLabel: "00:00",
+    note: "Читается в полночь (00:00): 19 сентября — Чудо Архистратига в Хонех, 21 ноября — Собор Архистратигов",
+    namesMode: "after", // имена «О здравии» из настроек подставляются блоком после молитвы
+    blocks: [
+      "Святы́й и вели́кий Арха́нгеле Бо́жий Михаи́ле, неисповеди́мыя и пресу́щественныя Тро́ицы пе́рвый во А́нгелех предстоя́телю, ро́да же челове́ческаго приста́вниче и храни́телю, сокруши́вый с во́инствы свои́ми главу́ прего́рдаго денни́цы на небеси́ и посрамля́яй вы́ну зло́бу и кова́рства его́ на земли́!",
+      "К тебе́ прибега́ем с ве́рою и тебе́ мо́лимся с любо́вию: бу́ди щит несокруши́м и забра́ло тве́рдо Святе́й Це́ркви и Правосла́вному Оте́чествию на́шему, огражда́я их молниено́сным мече́м твои́м от всех враг, ви́димых и неви́димых.",
+      "Бу́ди наставник прему́др и споспе́шник всем правосла́вным христиа́ном, износя́ им от Престо́ла Царя́ ца́рствующих просвеще́ние и си́лу, ра́дость, мир и утеше́ние.",
+      "Бу́ди вождь и сора́тай непобеди́м христолюби́вому во́инству на́шему, венча́я его́ сла́вою и побе́дами над супоста́ты, да позна́ют вси противля́ющиися нам, я́ко с на́ми Бог и святи́и А́нгели Его!",
+      "Не оста́ви же, о Арха́нгеле Бо́жий, по́мощию и заступле́нием твои́м и нас, прославля́ющих дне́сь свято́е и́мя твое́: се бо, а́ще и многогре́шни есмы́, оба́че не хо́щем в беззако́ниих на́ших поги́бнути, но е́же обрати́тися ко Го́споду и оживле́нным бы́ти от Него́ на дела́ блага́я.",
+      "Озари́ у́бо ум наш све́том лица́ Бо́жия, и́же вы́ну сия́ет на молниеви́днем челе́ твое́м, да возмо́жем разуме́ти, что есть во́ля Бо́жия о нас, блага́я и соверше́нная, и ве́дети вся, я́же подоба́ет нам твори́ти и я́же презира́ти и оставля́ти.",
+      "Укрепи́ благода́тию Госпо́днею сла́бую во́лю и немощно́е произволе́ние на́ше, да, утверди́вшеся в зако́не Госпо́днем, преста́нем про́чее вла́ятися земны́ми по́мыслы и похоте́ньми пло́ти, увлека́ющеся по подо́бию несмы́сленных дете́й скороги́бнущими красо́тами ми́ра сего́, я́ко ра́ди тле́ннаго и земна́го безу́мне забыва́ти ве́чная и небе́сная.",
+      "Над все́ми же си́ми испроси́ нам свы́ше дух и́стиннаго покая́ния, нелицеме́рную печа́ль по Бо́зе и сокруше́ние о гресе́х на́ших, да остаю́щее нам число́ дней вре́меннаго живота́ на́шего иждиве́м не во угожде́нии чу́вств и рабо́те страсте́м на́шим, но во изглажде́ние зол, соде́янных на́ми, слеза́ми ве́ры и сокруше́ния серде́чнаго, по́двигами чистоты́ и святы́ми дела́ми милосе́рдия.",
+      "Егда́ же прибли́зится час сконча́ния на́шего и свобожде́ния от уз бре́ннаго сего́ телесе́, не оста́ви нас, Арха́нгеле Бо́жий, беззащи́тных проти́ву духо́в зло́бы поднебе́сных, обы́кших прегражда́ти душе́ челове́честей восхо́д в го́рняя, да, охраня́еми тобо́ю, безпреткнове́нно дости́гнем о́ных пресла́вных селе́ний ра́йских, иде́же не́сть печа́ль, ни воздыха́ние, но жизнь безконе́чная, и, сподо́бльшеся узре́ти пресве́тлое лице́ Всеблага́го Го́спода и Влады́ки на́шего, па́дше со слеза́ми у ног Его́, в ра́дости и умиле́нии воскли́кнем: сла́ва Тебе́, дража́йший Искупи́телю наш, И́же за премно́гую любо́вь Твою́ к нам, недосто́йным, благоволи́л еси́ посла́ти А́нгелы Твоя́ в служе́ние спасе́нию на́шему! Ами́нь.",
+    ],
+  },
+];
 
 /* ---------- Утилиты ---------- */
 function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -1001,7 +1027,7 @@ function paginateCore() {
 /* переразбивка всегда строит контент заново из исходного текста —
    иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
 function paginate(reset) {
-  if (viewMode === "menu") return; // меню не пере-разбивается на колонки (resize/шрифт)
+  if (viewMode === "menu" || viewMode === "prayers" || viewMode === "prayer") return; // эти экраны листаются прокруткой
   if (!readingPaged()) {
     clearColumnStyles(document.getElementById("content"));
     return;
@@ -1073,6 +1099,8 @@ function applyMode() {
   const base = render;
   render = function (text, dateStr, kathisma, source) {
     document.body.classList.remove("menu-view"); // любой реальный рендер — обычный режим чтения
+    document.body.classList.remove("flow-view");
+    setBack(false);
     lastRenderArgs = [text, dateStr, kathisma, source];
     lastInjected = injectNames(text);
     if (!readingPaged()) clearColumnStyles(document.getElementById("content"));
@@ -1316,6 +1344,111 @@ async function showReadings() {
   render(readingsText(day), moscowDateStr(), "Чтения дня", "чтения дня");
 }
 
+/* ---------- Молитвы на потребу: список и сама молитва (v12.9) ---------- */
+function schedLabel(p) {
+  return p.sched.map(([m, d]) => d + " " + MONTHS_GEN[m - 1] + ", " + p.timeLabel).join(" · ");
+}
+
+function prayerDue(p, ds) {
+  const d = ds || moscowISODate();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const m = parseInt(d.slice(5, 7), 10), day = parseInt(d.slice(8, 10), 10);
+  return p.sched.some(([sm, sd]) => sm === m && sd === day);
+}
+
+// молитвы, читаемые в этот день и ещё не отмеченные прочитанными
+function prayersDue(ds) {
+  return PRAYERS.filter((p) => prayerDue(p, ds) && !doneState("prayer_" + p.id));
+}
+
+// напоминание за 15 минут до молитвы: окно 23:45–00:00 накануне обязательного дня
+function prayerReminder() {
+  const now = new Date(Date.now() + (180 + new Date().getTimezoneOffset()) * 60000);
+  if (now.getUTCHours() !== 23 || now.getUTCMinutes() < 45) return null;
+  const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const mm = dt.getUTCMonth() + 1, dd = dt.getUTCDate();
+  for (const p of PRAYERS) {
+    if (p.sched.some(([sm, sd]) => sm === mm && sd === dd) && !doneState("prayer_" + p.id)) return p;
+  }
+  return null;
+}
+
+/* кнопка «‹ Назад» в верхней панели — только в экранах молитв */
+const btnBack = document.getElementById("btn-back");
+function setBack(visible, handler) {
+  if (!btnBack) return;
+  btnBack.style.display = visible ? "" : "none";
+  btnBack.onclick = handler || null;
+}
+
+function showPrayers() {
+  viewMode = "prayers";
+  viewingManual = null;
+  viewingRule = null;
+  const c = document.getElementById("content");
+  clearColumnStyles(c);
+  document.body.classList.remove("menu-view");
+  document.body.classList.add("flow-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = "—";
+  const pr = document.getElementById("psalm-range-line");
+  if (pr) pr.textContent = "";
+  document.getElementById("date-line").textContent = shortDate(moscowDateStr());
+  document.getElementById("kathisma-line").textContent = "Молитвы на потребу";
+  let html = '<div class="flow"><div class="kathisma-title">Молитвы на потребу</div>';
+  for (const p of PRAYERS) {
+    html += '<div class="pitem" data-pr="' + esc(p.id) + '"><div><div class="pname">' + esc(p.title) +
+      (doneState("prayer_" + p.id) ? '<span class="tick-done">✓</span>' : "") +
+      '</div><div class="psub">' + esc(schedLabel(p)) + '</div></div><div class="parrow">›</div></div>';
+  }
+  html += "</div>";
+  c.innerHTML = html;
+  setBack(true, () => showMenu());
+  window.scrollTo({ top: 0 });
+  c.querySelectorAll(".pitem").forEach((el) => el.addEventListener("click", () => openPrayer(el.dataset.pr)));
+}
+
+function openPrayer(id) {
+  const p = PRAYERS.find((x) => x.id === id);
+  if (!p) return;
+  viewMode = "prayer";
+  viewingManual = null;
+  viewingRule = null;
+  const c = document.getElementById("content");
+  clearColumnStyles(c);
+  document.body.classList.remove("menu-view");
+  document.body.classList.add("flow-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = "—";
+  const pr = document.getElementById("psalm-range-line");
+  if (pr) pr.textContent = "";
+  document.getElementById("date-line").textContent = shortDate(moscowDateStr());
+  document.getElementById("kathisma-line").textContent = p.title;
+  let html = '<div class="flow"><div class="kathisma-title">' + esc(p.title) + "</div>" +
+    '<div class="blk note"><div class="ln">' + esc(p.note) + "</div></div>";
+  html += p.blocks.map((t) => '<div class="blk pray"><div class="ln">' + esc(t) + "</div></div>").join("");
+  // имена из настроек: если в молитве есть «(имена)» — подставляем в текст,
+  // иначе после молитвы блок «О здравии:» с именами «О здравии»
+  if (p.namesMode === "after") {
+    const names = parseNames(localStorage.getItem(LS_NAMES_HEALTH));
+    if (names.length) {
+      html += '<div class="blk list-header">О здравии:</div>' +
+        '<div class="blk names">' + names.map(lineDiv).join("") + "</div>";
+    }
+  }
+  const isDone = doneState("prayer_" + p.id);
+  html += '<button class="btn-accent" id="btn-pray-done">' + (isDone ? "Прочитано ✓" : "Отметить прочитанной") + "</button></div>";
+  c.innerHTML = html;
+  setBack(true, () => showPrayers());
+  window.scrollTo({ top: 0 });
+  const b = document.getElementById("btn-pray-done");
+  if (b && !isDone) b.addEventListener("click", () => {
+    markDone("prayer_" + p.id);
+    b.textContent = "Прочитано ✓";
+    setStatus("Молитва отмечена прочитанной.");
+  });
+}
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1323,6 +1456,7 @@ function showMenu() {
   const c = document.getElementById("content");
   clearColumnStyles(c); // сброс постраничного режима: меню листается как обычная страница
   document.body.classList.add("menu-view");
+  document.body.classList.remove("flow-view");
   const pi = document.getElementById("page-indicator");
   if (pi) pi.textContent = "—";
   c.innerHTML = "";
@@ -1335,7 +1469,10 @@ function showMenu() {
   const badge = (ok) => '<span class="' + (ok ? "badge-ok" : "badge-bad") + '">' + (ok ? "✓" : "✕") + "</span>";
   const tick = (sec) => (doneState(sec) ? '<span class="tick">✓</span>' : "");
 
-  // статус «Кафизма дня»: в кэше есть сборка за сегодня
+  // «Молитвы на потребу»: сколько молитв дня осталось прочитать (бейдж только в обязательные дни)
+  const dueN = prayersDue().length;
+  const rem = prayerReminder();
+
   const cached = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null");
   const kathOk = !!(cached && cached.date === todayStr);
   const kath = kathOk ? cached.kathisma : null;
@@ -1361,16 +1498,21 @@ function showMenu() {
   c.innerHTML =
     '<div class="menu">' +
     '<div class="menu-date">' + esc(todayStr) + "</div>" +
-    '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
-    '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
-    '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">' + (rOk ? "Евангелие и Апостол · обновлено сегодня" : "Евангелие и Апостол · обновление не выполнено") + "</div>" +
-    '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
+    // напоминание за 15 минут до молитвы (23:45–00:00 накануне обязательного дня)
+    (rem ? '<div class="remind" id="menu-remind" data-pr="' + esc(rem.id) + '"><div class="r-t">' + esc(rem.title) + ' — в ' + esc(rem.timeLabel) + '</div><div class="r-s">Через 15 минут</div></div>' : "") +
+    // порядок v12.9: Утреннее правило → Кафизма дня → Чтения дня → Вечернее правило → Молитвы на потребу
     '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div></div><div class="cs">' + "обычные утренние молитвы" + "</div>" +
     '<button class="go gold" id="menu-utro">Читать' + tick("utro") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
+    '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">Евангелие и Апостол</div>' +
+    '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div></div><div class="cs">' + "молитвы на сон грядущим" + "</div>" +
     '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
+    '<div class="card"><div class="chead"><div class="ct">Молитвы на потребу</div></div><div class="cs">в полночь 19.09 и 21.11</div>' +
+    '<button class="go" id="menu-prayers">Читать' + (dueN ? '<span class="due">' + dueN + "</span>" : "") + "</button></div>" +
     "</div>";
-  // дата — строго на одной строке: шрифт уменьшается до влезания
+  setBack(false);
   const dateEl = document.querySelector(".menu-date");
   if (dateEl) {
     dateEl.style.whiteSpace = "nowrap";
@@ -1396,6 +1538,10 @@ function showMenu() {
   if (bu) bu.addEventListener("click", () => showRule("utro"));
   const bv = document.getElementById("menu-vecher");
   if (bv) bv.addEventListener("click", () => showRule("vecher"));
+  const bp = document.getElementById("menu-prayers");
+  if (bp) bp.addEventListener("click", () => showPrayers());
+  const rm = document.getElementById("menu-remind");
+  if (rm) rm.addEventListener("click", () => openPrayer(rm.dataset.pr));
 
   // актуализируем карточку дня в фоне, без перерисовки чтения
   (async () => {
@@ -1406,7 +1552,8 @@ function showMenu() {
       if (viewMode !== "menu") return;
       if (latest && latest.date === todayStr && KATHISMA_PSLMS[latest.kathisma]) {
         const kk = latest.kathisma;
-        const card = document.querySelector("#content .menu .card");
+        const bK = document.getElementById("menu-daily");
+        const card = bK ? bK.closest(".card") : null;
         if (!card) return;
         const bg = card.querySelector(".badge-ok, .badge-bad");
         if (bg && !kathOk) { bg.className = "badge-ok"; bg.textContent = "✓"; }
@@ -1429,12 +1576,12 @@ function showMenu() {
       readingsCache = { date: ds, data: day };
       if (viewMode !== "menu") return;
       const cards = document.querySelectorAll("#content .menu .card");
-      const rc = cards[1];
+      const rc = (document.getElementById("menu-readings") || {}).closest ? document.getElementById("menu-readings").closest(".card") : null;
       if (!rc) return;
       const bg = rc.querySelector(".badge-ok, .badge-bad");
       if (bg) { bg.className = "badge-ok"; bg.textContent = "✓"; }
       const cs = rc.querySelector(".cs");
-      if (cs && !rOk) cs.textContent = "Евангелие и Апостол · обновлено сегодня";
+      if (cs && !rOk) cs.textContent = "Евангелие и Апостол";
     } catch (e) { /* без сети — показываем кэш */ }
   })();
 }

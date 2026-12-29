@@ -161,25 +161,25 @@ input, textarea {
 /* v12: компактные карточки меню — все разделы на одном экране, статусы обновления и отметки «прочитано» */
 /* v12.4: карточки шире (поля вполовину) и шрифт ещё +30% поверх v12.1 */
 /* v12.5: дата перед карточками; названия +20%, кнопки -30%, описания темнее */
-.menu { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; padding: 8px 6px 16px; }
+.menu { font-family: "PonomarUnicode", Georgia, "Noto Serif", serif; padding: 2px 6px 8px; }
 .menu-date {
   font-family: "PonomarUnicode", Georgia, "Noto Serif", serif;
   font-weight: bold; color: var(--accent); font-size: 30.5px; line-height: 1.2;
-  margin: 2px 6px 10px; text-align: left; white-space: nowrap;
+  margin: 0 6px 3px; text-align: left; white-space: nowrap;
 }
 .menu .card {
   background: #fff; border: 1px solid #e5ddce; border-radius: 10px;
-  padding: 8px 11px 10px; margin: 6px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  padding: 6px 10px 6px; margin: 2px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 .menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 30.5px; line-height: 1.18; }
-.menu .card .cs { color: #45423c; font-size: 19.5px; margin-top: 3px; line-height: 1.35; }
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 30.5px; line-height: 1.12; }
+.menu .card .cs { color: #45423c; font-size: 19.5px; margin-top: 2px; line-height: 1.35; }
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
 .menu .card button.go {
-  margin-top: 6px; border: none; background: var(--accent); color: #fff;
-  padding: 7px 14px; border-radius: 8px; font-size: 16.5px; cursor: pointer; width: 100%;
+  margin-top: 3px; border: none; background: var(--accent); color: #fff;
+  padding: 6px 12px; border-radius: 8px; font-size: 16.5px; cursor: pointer; width: 100%;
   position: relative;
 }
 .menu .card button.go.gold { background: var(--gold); }
@@ -196,3 +196,36 @@ input, textarea {
 .badge-bad { background: var(--bad); }
 #kathisma-line { cursor: pointer; }
 body.menu-view #content { height: auto; overflow: visible; padding-bottom: 24px; }
+
+/* ---------- Молитвы на потребу (v12.9) ---------- */
+/* бейдж обязательных молитв дня: цифра в правом углу кнопки «Читать» */
+.due {
+  position: absolute; right: 9px; top: -9px; min-width: 26px; height: 26px; padding: 0 7px;
+  border-radius: 13px; background: var(--bad); color: #fff; font-size: 15.5px; font-weight: bold;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+/* напоминание накануне молитвы (23:45–00:00) */
+.remind {
+  background: rgba(184,149,46,.12); border: 1px solid var(--gold); border-radius: 10px;
+  padding: 6px 10px; margin: 0 0 4px; cursor: pointer;
+}
+.remind .r-t { font-weight: bold; color: var(--accent); font-size: 17px; }
+.remind .r-s { color: var(--bad); font-size: 14.5px; margin-top: 2px; }
+/* экраны молитв и списка: обычная прокрутка (без колонок), как в меню */
+body.flow-view #content { height: auto; overflow: visible; padding-bottom: 24px; }
+.pitem {
+  background: #fff; border: 1px solid #e5ddce; border-radius: 10px; padding: 11px 13px;
+  margin: 9px 0; box-shadow: 0 1px 4px rgba(0,0,0,.05);
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer;
+}
+.pitem > div:first-child { min-width: 0; }
+.pname { font-weight: bold; color: var(--accent); font-size: 21px; line-height: 1.25; }
+.psub { color: #45423c; font-size: 15.5px; margin-top: 4px; line-height: 1.35; }
+.parrow { color: var(--gold); font-size: 26px; flex-shrink: 0; }
+.tick-done { color: var(--ok); font-weight: bold; margin-left: 8px; }
+.pray { margin: 0 0 14px; }
+.btn-accent {
+  display: block; width: 100%; border: none; background: var(--accent); color: #fff;
+  padding: 9px 14px; border-radius: 8px; font-size: 17px; font-family: inherit; margin-top: 14px;
+}
