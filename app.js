@@ -1211,9 +1211,19 @@ document.addEventListener("touchend", (e) => {
     toggleExpControls(); // в режиме прокрутки тап по тексту — только панель
     return;
   }
-  if (!readingPaged()) return;
+  if (!readingPaged()) {
+    // v12.9.2: в режиме прокрутки смахивание вправо в начале молитвы — на главный экран
+    if ((viewMode === "rule" || viewMode === "prayer") && dx > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)
+        && (document.getElementById("content").scrollTop || 0) < 24) showMenu();
+    return;
+  }
   if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
-    if (dx < 0) nextPage(); else prevPage();
+    if (viewMode === "prayer") { if (dx > 0) showMenu(); return; }
+    if (dx < 0) nextPage();
+    else {
+      if (curPage > 0) prevPage();
+      else if (viewMode === "rule") showMenu(); // первая страница молитвы — на главный экран (v12.9.2)
+    }
   }
 }, { passive: true });
 
