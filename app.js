@@ -1841,8 +1841,7 @@ function showMenu() {
   const pr = document.getElementById("psalm-range-line");
   if (pr) pr.textContent = "";
 
-  const badge = (ok) => '<span class="' + (ok ? "badge-ok" : "badge-bad") + '">' + (ok ? "✓" : "✕") + "</span>";
-  const tick = (sec) => (doneState(sec) ? '<span class="tick">✓</span>' : "");
+  const tick = (sec) => (doneState(sec) ? '<div class="done-line">Прочитано сегодня ✓</div>' : "");
 
   // «Молитвы на потребу»: сколько молитв дня осталось прочитать (бейдж только в обязательные дни)
   const dueN = prayersDue().length;
@@ -1861,7 +1860,8 @@ function showMenu() {
       kathBtn = doneState("daily") ? "Читать заново" : "Продолжить со страницы " + (prs.page + 1);
     }
   }
-  const kathSub = kathTitle + " · " + (kathOk ? "обновлено сегодня" : "обновление не выполнено");
+  const kathSub = kathTitle;
+  const updSpan = (ok) => '<span class="' + (ok ? "upd-ok" : "upd-bad") + '">' + (ok ? "Обновлено сегодня" : "Не обновлено") + "</span>";
 
   // статус «Чтения дня»: сегодняшний день есть в данных месяца (или был открыт)
   let rOk = false;
@@ -1877,13 +1877,13 @@ function showMenu() {
     (rem ? '<div class="remind" id="menu-remind" data-pr="' + esc(rem.id) + '"><div class="r-t">' + esc(rem.title) + ' — в ' + esc(rem.timeLabel) + '</div><div class="r-s">Через 15 минут</div></div>' : "") +
     // порядок v12.9: Утреннее правило → Кафизма дня → Чтения дня → Вечернее правило → Молитвы на потребу
     '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div></div><div class="cs">' + "обычные утренние молитвы" + "</div>" +
-    '<button class="go gold" id="menu-utro">Читать' + tick("utro") + "</button></div>" +
-    '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
-    '<div class="btnrow"><button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + '</button><button class="go gold" id="kath-listen">Слушать</button></div></div>' +
-    '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">Евангелие и Апостол</div>' +
-    '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
+    '<button class="go gold" id="menu-utro">Читать</button>' + tick("utro") + "</div>" +
+    '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div></div><div class="cs">' + esc(kathSub) + updSpan(kathOk) + "</div>" +
+    '<div class="btnrow"><button class="go" id="menu-daily">' + esc(kathBtn) + '</button><button class="go gold" id="kath-listen">Слушать</button></div>' + tick("daily") + "</div>" +
+    '<div class="card"><div class="chead"><div class="ct">Чтения дня</div></div><div class="cs">Евангелие и Апостол' + updSpan(rOk) + "</div>" +
+    '<button class="go" id="menu-readings">Читать</button>' + tick("readings") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div></div><div class="cs">' + "молитвы на сон грядущим" + "</div>" +
-    '<button class="go gold" id="menu-vecher">Читать' + tick("vecher") + "</button></div>" +
+    '<button class="go gold" id="menu-vecher">Читать</button>' + tick("vecher") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Молитвы на потребу</div></div><div class="cs">в полночь 19.09 и 21.11</div>' +
     '<button class="go" id="menu-prayers">Читать' + (dueN ? '<span class="due">' + dueN + "</span>" : "") + "</button></div>" +
     // порядок v12.9.4: … → Молитвы на потребу → Каноны и акафисты
@@ -1937,13 +1937,16 @@ function showMenu() {
         const bK = document.getElementById("menu-daily");
         const card = bK ? bK.closest(".card") : null;
         if (!card) return;
-        const bg = card.querySelector(".badge-ok, .badge-bad");
-        if (bg && !kathOk) { bg.className = "badge-ok"; bg.textContent = "✓"; }
         const cs = card.querySelector(".cs");
-        if (cs) cs.textContent = "Кафизма " + kk + " — псалмы " + KATHISMA_PSLMS[kk][0] + (KATHISMA_PSLMS[kk][0] === KATHISMA_PSLMS[kk][1] ? "" : "–" + KATHISMA_PSLMS[kk][1]) + " · обновлено сегодня";
+        if (cs) {
+          const first = cs.firstChild;
+          if (first && first.nodeType === 3) first.textContent = "Кафизма " + kk + " — псалмы " + KATHISMA_PSLMS[kk][0] + (KATHISMA_PSLMS[kk][0] === KATHISMA_PSLMS[kk][1] ? "" : "–" + KATHISMA_PSLMS[kk][1]);
+          const st = cs.querySelector(".upd-ok, .upd-bad");
+          if (st && !kathOk) { st.className = "upd-ok"; st.textContent = "Обновлено сегодня"; }
+        }
         if (!kath) {
           const btn = card.querySelector("button.go");
-          if (btn) btn.innerHTML = doneState("daily") ? 'Читать заново<span class="tick">✓</span>' : "Читать кафизму";
+          if (btn) btn.innerHTML = doneState("daily") ? "Читать заново" : "Читать кафизму";
         }
       }
     } catch (e) { /* без сети — показываем кэш */ }
@@ -1960,10 +1963,11 @@ function showMenu() {
       const cards = document.querySelectorAll("#content .menu .card");
       const rc = (document.getElementById("menu-readings") || {}).closest ? document.getElementById("menu-readings").closest(".card") : null;
       if (!rc) return;
-      const bg = rc.querySelector(".badge-ok, .badge-bad");
-      if (bg) { bg.className = "badge-ok"; bg.textContent = "✓"; }
       const cs = rc.querySelector(".cs");
-      if (cs && !rOk) cs.textContent = "Евангелие и Апостол";
+      if (cs) {
+        const st = cs.querySelector(".upd-ok, .upd-bad");
+        if (st && !rOk) { st.className = "upd-ok"; st.textContent = "Обновлено сегодня"; }
+      }
     } catch (e) { /* без сети — показываем кэш */ }
   })();
 }
