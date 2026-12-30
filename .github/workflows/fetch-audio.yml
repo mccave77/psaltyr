@@ -1,0 +1,73 @@
+name: Fetch audio
+
+# Разово скачивает аудио кафизм с сайта храма в репо (audio/).
+# Запуск: вкладка Actions → «Fetch audio» → Run workflow.
+# Повторные запуски докачивают только недостающее.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download audio from hram-petr-fevronia.ru
+        run: |
+          BASE="https://hram-petr-fevronia.ru/psalms/wp-content/uploads/psalms/"
+          DIR="audio/wp-content/uploads/psalms"
+          mkdir -p "$DIR/psalms"
+
+          # Псалмы 001–150 (кроме 118 — он в трёх частях)
+          for n in $(seq -w 1 150); do
+            [ "$n" = "118" ] && continue
+            f="psalms/$n.mp3"
+            curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+          done
+          for p in 118-1 118-2 118-3; do
+            f="psalms/$p.mp3"
+            curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+          done
+
+          # Служебные: «Приидите», «Слава», Трисвятое, «Господи, помилуй» (40)
+          for f in pridite-poklonimsya.mp3 slava.mp3 trisvyatoe.mp3 gospodi-pomiluj-40.mp3; do
+            curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+          done
+
+          # Тропари по кафизмам: у к1–к9 записи с гласом (перебираем 1–8,
+          # несуществующие пропускаем), у к10–к20 — без гласа
+          for k in 1 2 3 4 5 6 7 8 9; do
+            for g in 1 2 3 4 5 6 7 8; do
+              f="tropari-po-${k}-j-kafizme-glas-${g}.mp3"
+              curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+            done
+          done
+          for k in $(seq 1 20); do
+            f="tropari-po-${k}-j-kafizme-glas.mp3"
+            curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+          done
+
+          # Молитвы по кафизмам (все 20)
+          for k in $(seq 1 20); do
+            f="molitva-po-${k}-j-kafizme.mp3"
+            curl -sf -o "$DIR/$f" "$BASE$f" || rm -f "$DIR/$f"
+          done
+
+          echo "Файлов скачано: $(find "$DIR" -name '*.mp3' | wc -l)"
+          du -sh "$DIR"
+
+      - name: Commit and push
+        run: |
+          if git status --porcelain | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add audio
+            git commit -m "Аудио кафизм с сайта храма (audio/)"
+            git push
+          else
+            echo "Новых файлов нет — коммит не нужен"
+          fi
