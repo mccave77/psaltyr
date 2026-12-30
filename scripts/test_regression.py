@@ -358,6 +358,8 @@ iv = app.find('id="menu-vecher"')
 ip = app.find('id="menu-prayers"')
 check("app.js: порядок меню — утро → кафизма → чтения → вечер → молитвы",
       0 < iu < id_ < ir < iv < ip, f"{iu},{id_},{ir},{iv},{ip}")
+check("app.js: кнопка «Слушать (VK)» в карточке утреннего правила", 'id="menu-utro-vk"' in app and "audio-2001240055_36240055" in app)
+check("app.js: кнопка «Слушать (VK)» в карточке вечернего правила", 'id="menu-vecher-vk"' in app and "audio-2001240054_36240054" in app)
 check("app.js: бейдж молитв — цифра в правом углу кнопки", '<span class="due">' in app)
 check("app.js: молитва открывается по названию в списке", "openPrayer(el.dataset.pr)" in app)
 check("app.js: напоминание за 15 минут накануне (v12.9)", "function prayerReminder" in app and '"menu-remind"' in app and "Через 15 минут" in app)
