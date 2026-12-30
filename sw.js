@@ -1,7 +1,9 @@
 "use strict";
 const CACHE = "psaltyr-v5";
-// Аудио кафизм с сайта храма не меняется — держим его в отдельном кэше навсегда:
-// первый прослушивание качает файл, дальше он всегда из локального кэша (и офлайн).
+// Аудио кафизм лежит в репо (audio/wp-content/uploads/psalms/) — держим его в
+// отдельном кэше навсегда: первое прослушивание качает файл, дальше он всегда
+// из локального кэша (и офлайн). Запасной путь (сайт храма) не перехватываем —
+// там кэширует обычный HTTP-кэш браузера.
 const AUDIO_CACHE = "psaltyr-audio-v1";
 const SHELL = [
   "./", "index.html", "style.css", "app.js", "slavonic.js",
@@ -22,22 +24,47 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Полный файл из кэша; Range-запрос (перемотка Safari/iOS) режем из полного,
+// иначе cache-first на 206-ответах ломается.
+async function audioFromCache(request, cache) {
+  const u = request.url.split("#")[0];
+  const full = await cache.match(u);
+  if (!full) return null;
+  const range = request.headers.get("range");
+  if (!range) return full;
+  const buf = await full.clone().arrayBuffer();
+  const m = /bytes=(\d*)-(\d*)/.exec(range);
+  let start = m && m[1] ? parseInt(m[1], 10) : 0;
+  let end = m && m[2] ? parseInt(m[2], 10) : buf.byteLength - 1;
+  if (isNaN(start) || start < 0) start = 0;
+  if (isNaN(end) || end >= buf.byteLength) end = buf.byteLength - 1;
+  if (start > end) { start = 0; end = buf.byteLength - 1; }
+  const slice = buf.slice(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    statusText: "Partial Content",
+    headers: {
+      "Content-Type": full.headers.get("Content-Type") || "audio/mpeg",
+      "Content-Range": "bytes " + start + "-" + end + "/" + buf.byteLength,
+      "Content-Length": String(slice.byteLength),
+      "Accept-Ranges": "bytes"
+    }
+  });
+}
+
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  // аудио с сайта храма: cache-first — файлы постоянные, после первого
-  // прослушивания всегда из локального кэша (работает и офлайн)
-  if (url.hostname === "hram-petr-fevronia.ru" && url.pathname.endsWith(".mp3")) {
-    e.respondWith(
-      caches.open(AUDIO_CACHE).then((c) =>
-        c.match(e.request).then((hit) =>
-          hit || fetch(e.request).then((r) => {
-            if (r.ok) c.put(e.request, r.clone());
-            return r;
-          })
-        )
-      )
-    );
+  // аудио из репо: cache-first; храним ПОЛНЫЙ файл, Range режем из него
+  if (url.origin === self.location.origin && url.pathname.endsWith(".mp3")) {
+    e.respondWith((async () => {
+      const c = await caches.open(AUDIO_CACHE);
+      const hit = await audioFromCache(e.request, c);
+      if (hit) return hit;
+      const full = await fetch(new Request(url.href));
+      if (full.ok) c.put(url.href, full.clone());
+      return full;
+    })());
     return;
   }
   if (url.origin !== self.location.origin) return; // прочие внешние запросы — напрямую

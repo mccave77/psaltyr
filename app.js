@@ -1580,7 +1580,8 @@ async function openRuleView(file, doneKey, subKey, backFn) {
    «Приидите, поклонимся», Трисвятого и «Господи, помилуй» (40 раз);
    у кафизмы 17 — записи трёх слав псалма 118 (118-1/2/3).
    Между частями — молитвы над именами: имена открываются отдельным окном. */
-const AUD_BASE = "https://hram-petr-fevronia.ru/psalms/wp-content/uploads/psalms/";
+const AUD_BASE = "audio/wp-content/uploads/psalms/";
+const AUD_FALLBACK = "https://hram-petr-fevronia.ru/psalms/wp-content/uploads/psalms/";
 const LISTEN_STOP_RE = /^(Псаломъ|Слава, и ныне|Слава:|И ныне:|Псалтирь|Трисвятое|Таже|Господи, помилуй\. \(40|Приидите|Подаждь|и яко Благ|Темже|\(Поклон\)|Милосердный Господи|Помяни, Господи)/;
 let listenSteps = null;
 let listenPage = 0;
@@ -1756,12 +1757,12 @@ function showListenStep(i) {
   document.getElementById("kathisma-line").textContent = listenKath ? "Слушаем кафизму " + listenKath : "Слушаем кафизму";
   let html = '<div class="flow"><div class="kathisma-title">' + esc(st.title) + "</div>";
   for (const it of st.items) {
-    if (it.a) html += '<div class="aud"><div class="aud-t">' + esc(it.a[1]) + '</div><audio controls preload="none" src="' + esc(it.a[0]) + '"></audio></div>';
+    if (it.a) html += '<div class="aud"><div class="aud-t">' + esc(it.a[1]) + '</div><audio controls preload="none" src="' + esc(it.a[0]) + '" data-alt="' + esc(it.a[0].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"></audio></div>';
     else if (it.b) {
       html += '<div class="aud-block"><div class="aud-block-t">' + esc(it.b.title) + '</div><button class="go gold listen-play">▶ Прослушать блок</button>';
       for (const au of it.b.auds) {
         html += '<div class="aud-item"><div class="aud-t">' + esc(au[1]) + '</div><audio controls preload="none" src="' + esc(au[0]) + '"' +
-          (au[2] ? ' data-alt="' + esc(au[2]) + '"' : "") + '></audio></div>';
+          (au[2] ? ' data-alt="' + esc(au[2].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"' : ' data-alt="' + esc(au[0].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"') + '></audio></div>';
       }
       html += "</div>";
     }
@@ -1771,7 +1772,7 @@ function showListenStep(i) {
     }
   }
   html += '<button class="go accent next-btn">На главный экран</button>';
-  html += '</div><div class="aud-note">Аудио подгружается с сайта храма; скачанное остаётся в кэше.</div>';
+  html += '</div><div class="aud-note">Аудио хранится в приложении; прослушанное остаётся в кэше и работает офлайн.</div>';
   c.innerHTML = html;
   const allA = c.querySelectorAll("audio");
   allA.forEach((au) => {
