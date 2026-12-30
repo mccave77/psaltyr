@@ -178,10 +178,10 @@ input, textarea {
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
-.menu .card button.go {
+.menu .card button.go, .menu .card a.go {
   margin-top: 2px; border: none; background: var(--accent); color: #fff;
   padding: 4px 12px; border-radius: 8px; font-size: 15.5px; cursor: pointer; width: 100%;
-  position: relative;
+  position: relative; display: block; text-decoration: none; text-align: center;
 }
 .menu .card button.go.gold { background: var(--gold); }
 .done-line { color: var(--ok); font-weight: 600; font-size: 14px; margin-top: 4px; text-align: center; }

@@ -1825,6 +1825,11 @@ function showNames(kind, names, head, tail) {
   setBack(true, () => showListenStep(listenPage));
 }
 
+// Слушать правила онлайн: та же начитка Антона Дайнеко (2006, Свято-Елисаветинский монастырь),
+// прослушивание на стороне ВК — без скачивания файлов (до согласования с монастырём)
+const VK_RULE_UTRO = "https://vk.ru/audio-2001240055_36240055";
+const VK_RULE_VECHER = "https://vk.ru/audio-2001240054_36240054";
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1878,13 +1883,13 @@ function showMenu() {
     (rem ? '<div class="remind" id="menu-remind" data-pr="' + esc(rem.id) + '"><div class="r-t">' + esc(rem.title) + ' — в ' + esc(rem.timeLabel) + '</div><div class="r-s">Через 15 минут</div></div>' : "") +
     // порядок v12.9: Утреннее правило → Кафизма дня → Чтения дня → Вечернее правило → Молитвы на потребу
     '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div></div><div class="cs">' + "обычные утренние молитвы" + "</div>" +
-    '<button class="go gold" id="menu-utro">Читать</button>' + tick("utro") + "</div>" +
+    '<div class="btnrow"><button class="go gold" id="menu-utro">Читать</button><a class="go" id="menu-utro-vk" href="' + VK_RULE_UTRO + '" target="_blank" rel="noopener">Слушать (VK)</a></div>' + tick("utro") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div></div><div class="cs">' + esc(kathSub) + updSpan(kathOk) + "</div>" +
     '<div class="btnrow"><button class="go" id="menu-daily">' + esc(kathBtn) + '</button><button class="go gold" id="kath-listen">Слушать</button></div>' + tick("daily") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Чтения дня</div></div><div class="cs">Евангелие и Апостол' + updSpan(rOk) + "</div>" +
     '<button class="go" id="menu-readings">Читать</button>' + tick("readings") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div></div><div class="cs">' + "молитвы на сон грядущим" + "</div>" +
-    '<button class="go gold" id="menu-vecher">Читать</button>' + tick("vecher") + "</div>" +
+    '<div class="btnrow"><button class="go gold" id="menu-vecher">Читать</button><a class="go" id="menu-vecher-vk" href="' + VK_RULE_VECHER + '" target="_blank" rel="noopener">Слушать (VK)</a></div>' + tick("vecher") + "</div>" +
     '<div class="card"><div class="chead"><div class="ct">Молитвы на потребу</div></div><div class="cs">в полночь 19.09 и 21.11</div>' +
     '<button class="go" id="menu-prayers">Читать' + (dueN ? '<span class="due">' + dueN + "</span>" : "") + "</button></div>" +
     // порядок v12.9.4: … → Молитвы на потребу → Каноны и акафисты
