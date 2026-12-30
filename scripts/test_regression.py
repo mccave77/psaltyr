@@ -432,8 +432,9 @@ idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
 check("app.js: кнопка «Слушать» рядом с «Читать»", idm > 0 and abs(idm - idread) < 200, str((idm, idread)))
 sw = read("sw.js") if os.path.exists("sw.js") else ""
-check("sw.js: кэш аудио храма — cache-first .mp3",
-      "AUDIO_CACHE" in sw and "hram-petr-fevronia.ru" in sw and '.mp3"' in sw and "c.match" in sw)
+check("sw.js: аудио репо — cache-first + Range-срезы",
+      "AUDIO_CACHE" in sw and "audioFromCache" in sw and '.mp3"' in sw and "Content-Range" in sw)
+check("sw.js: храмовый fallback не перехватывается", "hram-petr-fevronia.ru" not in sw)
 check("sw.js: активация не удаляет кэш аудио", "k !== CACHE && k !== AUDIO_CACHE" in sw)
 
 print()
