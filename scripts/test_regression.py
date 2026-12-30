@@ -319,8 +319,8 @@ print("== 14. Компактное меню, статусы, красные мо
 app = read("app.js")
 for tok in ("LS_DONE", "function markDone", "function doneState", "function sectionId",
             "RED_FULL_RE", "RED_START_RE", "RED_PREFIX_RE", "function markLine",
-            "let resumePage", "m-red", "badge-ok", "badge-bad", "chead",
-            "Продолжить со страницы", "Читать заново", "обновлено сегодня", "обновление не выполнено",
+            "let resumePage", "m-red", "upd-ok", "upd-bad", "chead",
+            "Продолжить со страницы", "Читать заново", "Обновлено сегодня", "Не обновлено",
             "addEventListener(\"scroll\"", "showPage(Math.min(p, pageCount - 1))"):
     check("app.js: " + tok, tok in app)
 check("app.js: тост «Начальный экран» убран (v12)", "Начальный экран: чтение дня" not in app)
@@ -366,8 +366,8 @@ for tok in (".due {", ".pitem {", ".pname {", ".psub {", ".tick-done", ".btn-acc
     check("style.css: " + tok, tok in css)
 if os.path.exists("style.css"):
     css = read("style.css")
-    for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".badge-ok", ".badge-bad",
-                ".chead", ".tick", "span.mark", "#a02128"):
+    for tok in ("--ok: #2e7d32", "--bad: #b3261e", ".m-red", ".upd-ok", ".upd-bad",
+                ".chead", ".done-line", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
     check("style.css: компактные карточки + дата (v12.5/v12.9.4 — 6 карточек на экране)",
