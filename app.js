@@ -1039,7 +1039,7 @@ function paginateCore() {
 /* переразбивка всегда строит контент заново из исходного текста —
    иначе повторный прогон вкладывает страницы в страницы и текст исчезает */
 function paginate(reset) {
-  if (viewMode === "menu" || viewMode === "prayers" || viewMode === "prayer") return; // эти экраны листаются прокруткой
+  if (viewMode === "menu" || viewMode === "prayers" || viewMode === "prayer" || viewMode === "listen" || viewMode === "listen-names") return; // эти экраны листаются прокруткой
   if (!readingPaged()) {
     clearColumnStyles(document.getElementById("content"));
     return;
@@ -1210,6 +1210,14 @@ document.addEventListener("touchend", (e) => {
       return;
     }
     toggleExpControls(); // в режиме прокрутки тап по тексту — только панель
+    return;
+  }
+  if (viewMode === "listen" || viewMode === "listen-names") {
+    if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+      if (viewMode === "listen-names") { if (dx > 0) showListenStep(listenPage); }
+      else if (dx > 0) { if (listenPage > 0) showListenStep(listenPage - 1); else showMenu(); }
+      else if (listenSteps && listenPage < listenSteps.length - 1) showListenStep(listenPage + 1);
+    }
     return;
   }
   if (!readingPaged()) {
@@ -1567,6 +1575,211 @@ async function openRuleView(file, doneKey, subKey, backFn) {
   setBack(true, backFn || (() => showMenu()));
 }
 
+/* ---------- Слушание кафизмы дня: аудио с сайта храма (v12.9.5) ----------
+   Сайт даёт один плеер на треть (запись первого псалма трети), плеер
+   «Приидите, поклонимся», Трисвятого и «Господи, помилуй» (40 раз);
+   у кафизмы 17 — записи трёх слав псалма 118 (118-1/2/3).
+   Между частями — молитвы над именами: имена открываются отдельным окном. */
+const AUD_BASE = "https://hram-petr-fevronia.ru/psalms/wp-content/uploads/psalms/";
+const LISTEN_STOP_RE = /^(Псаломъ|Слава, и ныне|Слава:|И ныне:|Псалтирь|Трисвятое|Таже|Господи, помилуй\. \(40|Приидите|Подаждь|и яко Благ|Темже|\(Поклон\)|Милосердный Господи|Помяни, Господи)/;
+let listenSteps = null;
+let listenPage = 0;
+let listenKath = "";
+
+function psalmAudio(n) {
+  return n === 118 ? "" : AUD_BASE + String(n).padStart(3, "0") + ".mp3";
+}
+
+function buildListenSteps(text) {
+  const steps = [];
+  let cur = null;
+  let part118 = 0;
+  let firstPs = null, lastPs = null;
+  let inPsalms = false;
+  const push = () => {
+    if (cur) {
+      if (!cur.title && firstPs !== null)
+        cur.title = lastPs !== firstPs ? "Псалмы " + firstPs + "–" + lastPs : "Псалом " + firstPs;
+      steps.push(cur);
+    }
+    cur = null; firstPs = null; lastPs = null;
+  };
+  const ensure = () => { if (!cur) cur = { title: "", items: [] }; return cur; };
+  const txt = (ls) => { if (ls.length) ensure().items.push({ t: ls.join("\n") }); };
+  const splitTail = (t) => {
+    const m = /^(.*\S) (и всех заповедавших нам молитися о них\..*)$/.exec(t);
+    return m ? [m[1], m[2]] : [t, null];
+  };
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const t = lines[i].trim();
+    if (!t) { i++; continue; }
+    const pm = /^Псаломъ (\d+)$/.exec(t);
+    if (pm) {
+      const n = +pm[1];
+      if (inPsalms) { lastPs = n; i++; continue; } // тот же шаг трети: плеер один на треть (как на сайте)
+      let title = "";
+      let url;
+      if (n === 118) { part118++; title = "Псалом 118 (слава " + part118 + ")"; url = AUD_BASE + "118-" + part118 + ".mp3"; }
+      else url = psalmAudio(n);
+      push();
+      cur = { title: title, items: [{ a: [url, "Псаломъ " + n] }] };
+      firstPs = n; lastPs = n;
+      inPsalms = true;
+      i++;
+      continue;
+    }
+    if (/^Слава, и ныне:/.test(t)) { inPsalms = false; txt([t]); i++; continue; }
+    if (/^И ныне:/.test(t)) { inPsalms = false; txt([t]); i++; continue; }
+    if (/^Трисвятое/.test(t)) {
+      push();
+      inPsalms = false;
+      cur = { title: "Трисвятое и молитвы", items: [{ t: t }, { a: [AUD_BASE + "trisvyatoe.mp3", "Трисвятое по Отче наш"] }] };
+      i++;
+      continue;
+    }
+    if (/^Таже/.test(t)) { inPsalms = false; txt([t]); i++; continue; }
+    if (/^Господи, помилуй\. \(40 раз\)/.test(t)) {
+      const c = ensure();
+      c.items.push({ t: t });
+      c.items.push({ a: [AUD_BASE + "gospodi-pomiluj-40.mp3", "Господи, помилуй (40 раз)"] });
+      inPsalms = false;
+      i++;
+      continue;
+    }
+    if (/^Кафизма /.test(t)) { i++; continue; }
+    if (/^Приидите, поклонимся/.test(t)) {
+      push();
+      inPsalms = false;
+      cur = { title: "Приидите, поклонимся", items: [{ a: [AUD_BASE + "pridite-poklonimsya.mp3", "Приидите, поклонимся"] }] };
+      let j = i + 1;
+      const pre = [t];
+      for (; j < lines.length; j++) {
+        const t2 = lines[j].trim();
+        if (!t2) continue;
+        if (/^Приидите, поклонимся/.test(t2) || /^\(поклон\)/.test(t2)) pre.push(t2); else break;
+      }
+      txt(pre);
+      i = j;
+      continue;
+    }
+    let kind = null;
+    if (t.indexOf("Спаси и помилуй рабов Твоих") !== -1) kind = "health";
+    else if (/^Помяни, Господи/.test(t)) kind = "repose";
+    if (kind) {
+      inPsalms = false;
+      const ci = t.lastIndexOf(":");
+      txt([ci !== -1 ? t.slice(0, ci + 1) : t]);
+      const nm = [], tails = [];
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const t2 = lines[j].trim();
+        if (!t2) continue;
+        if (t2.indexOf("и всех заповедавших") !== -1) {
+          const parts = splitTail(t2);
+          if (parts[1] !== null) { nm.push(parts[0]); tails.push(parts[1]); }
+          else {
+            const k2 = t2.indexOf("о них.");
+            if (k2 !== -1) { nm.push(t2.slice(0, k2 + 5)); if (t2.length > k2 + 6) tails.push(t2.slice(k2 + 6)); }
+            else nm.push(t2);
+          }
+          j++;
+          break;
+        }
+        if (LISTEN_STOP_RE.test(t2)) break;
+        nm.push(t2);
+      }
+      const c = ensure();
+      c.items.push({ n: [kind, nm] });
+      txt(tails);
+      i = j; // стоп-строку («И ныне:», «и яко Благ», «Подаждь») обработает следующий шаг цикла
+      continue;
+    }
+    if (inPsalms) { i++; continue; } // стихи и надписания псалмов не выводим
+    txt([t]);
+    i++;
+  }
+  push();
+  return steps;
+}
+
+async function showListen() {
+  viewMode = "listen";
+  const seq = ++showKathSeq;
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null"); } catch (e) { data = null; }
+  if (!data || !data.text) {
+    try {
+      const r = await fetch("data/latest.json", { cache: "no-store" });
+      if (r.ok) { const l = await r.json(); if (l && l.text) data = { date: l.date, kathisma: l.kathisma, text: l.text }; }
+    } catch (e) { /* нет файла */ }
+  }
+  if (seq !== showKathSeq || viewMode !== "listen") return;
+  if (!data || !data.text) { setStatus("Кафизма дня не загружена — при первом открытии нужна связь. Нажмите ⟳."); return; }
+  listenKath = data.kathisma || "";
+  listenSteps = buildListenSteps(injectNames(data.text));
+  listenPage = 0;
+  showListenStep(0);
+}
+
+function showListenStep(i) {
+  const steps = listenSteps;
+  if (!steps || !steps.length) return;
+  viewMode = "listen";
+  listenPage = Math.max(0, Math.min(i, steps.length - 1));
+  const st = steps[listenPage];
+  const c = document.getElementById("content");
+  clearColumnStyles(c);
+  document.body.classList.remove("menu-view");
+  document.body.classList.add("flow-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = (listenPage + 1) + " / " + steps.length;
+  document.getElementById("kathisma-line").textContent = listenKath ? "Слушаем кафизму " + listenKath : "Слушаем кафизму";
+  let html = '<div class="flow"><div class="kathisma-title">' + esc(st.title) + "</div>";
+  for (const it of st.items) {
+    if (it.a) html += '<div class="aud"><div class="aud-t">' + esc(it.a[1]) + '</div><audio controls preload="none" src="' + esc(it.a[0]) + '"></audio></div>';
+    else if (it.t) html += '<div class="blk">' + it.t.split("\n").map((l) => lineDiv(l)).join("") + "</div>";
+    else if (it.n) {
+      const kind = it.n[0];
+      html += '<button class="go gold names-btn" data-kind="' + kind + '">' + (kind === "health" ? "О здравии" : "Об упокоении") + " (" + it.n[1].length + " имён) →</button>";
+    }
+  }
+  html += listenPage < steps.length - 1
+    ? '<button class="go accent next-btn">Дальше ›</button>'
+    : '<button class="go accent next-btn">На главный экран</button>';
+  html += '</div><div class="aud-note">Аудио подгружается с сайта храма — нужна сеть.</div>';
+  c.innerHTML = html;
+  c.querySelectorAll(".names-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const st2 = steps[listenPage];
+      const kind = btn.dataset.kind;
+      for (const it2 of st2.items) if (it2.n && it2.n[0] === kind) { showNames(kind, it2.n[1]); return; }
+    });
+  });
+  const nb = c.querySelector(".next-btn");
+  if (nb) nb.addEventListener("click", () => {
+    if (listenPage < steps.length - 1) showListenStep(listenPage + 1); else showMenu();
+  });
+  window.scrollTo({ top: 0 });
+  setBack(true, listenPage > 0 ? () => showListenStep(listenPage - 1) : () => showMenu());
+}
+
+function showNames(kind, names) {
+  viewMode = "listen-names";
+  const c = document.getElementById("content");
+  clearColumnStyles(c);
+  document.body.classList.remove("menu-view");
+  document.body.classList.add("flow-view");
+  const pi = document.getElementById("page-indicator");
+  if (pi) pi.textContent = "—";
+  const cap = kind === "health" ? "О здравии" : "Об упокоении";
+  document.getElementById("kathisma-line").textContent = cap;
+  c.innerHTML = '<div class="flow"><div class="kathisma-title">' + cap + "</div>" +
+    '<div class="blk names">' + names.map((l) => lineDiv(l)).join("") + "</div></div>";
+  setBack(true, () => showListenStep(listenPage));
+}
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1622,7 +1835,7 @@ function showMenu() {
     '<div class="card"><div class="chead"><div class="ct">Утреннее правило</div></div><div class="cs">' + "обычные утренние молитвы" + "</div>" +
     '<button class="go gold" id="menu-utro">Читать' + tick("utro") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Кафизма дня</div>' + badge(kathOk) + '</div><div class="cs">' + esc(kathSub) + "</div>" +
-    '<button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + "</button></div>" +
+    '<div class="btnrow"><button class="go" id="menu-daily">' + esc(kathBtn) + tick("daily") + '</button><button class="go gold" id="kath-listen">Слушать</button></div></div>' +
     '<div class="card"><div class="chead"><div class="ct">Чтения дня</div>' + badge(rOk) + '</div><div class="cs">Евангелие и Апостол</div>' +
     '<button class="go" id="menu-readings">Читать' + tick("readings") + "</button></div>" +
     '<div class="card"><div class="chead"><div class="ct">Вечернее правило</div></div><div class="cs">' + "молитвы на сон грядущим" + "</div>" +
@@ -1663,6 +1876,8 @@ function showMenu() {
   if (bp) bp.addEventListener("click", () => showPrayers());
   const bc = document.getElementById("menu-canonics");
   if (bc) bc.addEventListener("click", () => showCanonics());
+  const kl = document.getElementById("kath-listen");
+  if (kl) kl.addEventListener("click", () => showListen());
   const rm = document.getElementById("menu-remind");
   if (rm) rm.addEventListener("click", () => openPrayer(rm.dataset.pr));
 
