@@ -418,7 +418,9 @@ print("== 17. Слушание кафизмы дня (v12.9.5) ==")
 for tok in ("function buildListenSteps", "async function showListen", "function showListenStep",
             "function showNames", "const AUD_BASE", "pridite-poklonimsya.mp3", "trisvyatoe.mp3",
             "gospodi-pomiluj-40.mp3", "118-", 'id="kath-listen"', "О здравии", "Об упокоении",
-            "На главный экран", "Дальше ›"):
+            "На главный экран", "Дальше ›", 'AUD_BASE + "psalms/"', 'AUD_BASE + "slava.mp3"',
+            'tropari-po-" + kath', 'molitva-po-" + kath', "it.alt", "Молитва по кафизме",
+            "Тропари по кафизме", "psalms/118-"):
     check("app.js: " + tok, tok in app)
 check("app.js: пагинация не трогает listen-экраны", 'viewMode === "listen"' in app)
 check("app.js: свайпы listen — ветки есть",
