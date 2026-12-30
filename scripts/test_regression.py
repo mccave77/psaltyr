@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind", "kath-listen"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -413,6 +413,25 @@ for fname, keys in DATA_FILES.items():
     check("data/" + fname + ": структура " + ("дни недели 0–6" if keys is None and fname != "prichastie.json" else ""), ok, "файл есть: " + str(os.path.exists(pth)))
 check("app.js: свайп назад из нового чтения — тоже действует (v12.9.4)",
       "viewMode !== \"menu\" && viewMode !== \"prayers\" && dx > 55" in app)
+
+print("== 17. Слушание кафизмы дня (v12.9.5) ==")
+for tok in ("function buildListenSteps", "async function showListen", "function showListenStep",
+            "function showNames", "const AUD_BASE", "pridite-poklonimsya.mp3", "trisvyatoe.mp3",
+            "gospodi-pomiluj-40.mp3", "118-", 'id="kath-listen"', "О здравии", "Об упокоении",
+            "На главный экран", "Дальше ›"):
+    check("app.js: " + tok, tok in app)
+check("app.js: пагинация не трогает listen-экраны", 'viewMode === "listen"' in app)
+check("app.js: свайпы listen — ветки есть",
+      'if (viewMode === "listen" || viewMode === "listen-names") {' in app)
+check("app.js: аудио не предзагружается", 'preload="none"' in app)
+check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
+idm = app.find('id="kath-listen"')
+idread = app.find('id="menu-daily"')
+check("app.js: кнопка «Слушать» рядом с «Читать»", idm > 0 and abs(idm - idread) < 200, str((idm, idread)))
+sw = read("sw.js") if os.path.exists("sw.js") else ""
+check("sw.js: кэш аудио храма — cache-first .mp3",
+      "AUDIO_CACHE" in sw and "hram-petr-fevronia.ru" in sw and '.mp3"' in sw and "c.match" in sw)
+check("sw.js: активация не удаляет кэш аудио", "k !== CACHE && k !== AUDIO_CACHE" in sw)
 
 print()
 if FAILED:
