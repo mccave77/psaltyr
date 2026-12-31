@@ -105,6 +105,28 @@ select {
   padding: 5px 12px; font-size: calc(var(--font-size) - 4px); border-radius: 9px;
 }
 .dl-ico { flex: none; }
+/* v12.9.11: меню — строки-капсулы (вариант D): всё на одном экране */
+.mrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px; border-bottom: 1px solid #e5ddce; }
+.mrow:last-of-type { border-bottom: none; }
+.mtl { min-width: 0; }
+.mt { display: flex; align-items: center; gap: 7px; font-size: var(--font-size); color: var(--accent); font-weight: bold; line-height: 1.1; }
+.mcr { flex: none; }
+.mdone { color: var(--ok); font-weight: 600; }
+.mbadge { background: var(--gold); color: #fff; border-radius: 9px; padding: 0 7px; font-size: calc(var(--font-size) - 7px); margin-left: 2px; }
+.msub { font-size: calc(var(--font-size) - 4px); color: #6b655c; margin-top: 1px; }
+.msub .upd-ok, .msub .upd-bad { display: inline; margin: 0; font-size: inherit; font-weight: 600; }
+.mact { display: flex; gap: 5px; flex: none; }
+.menu .mrow button.go, .menu .mrow a.go {
+  margin: 0; border: none; background: var(--accent); color: #fff;
+  padding: 4px 10px; border-radius: 7px; font-size: calc(var(--font-size) - 3px); cursor: pointer; width: auto;
+  display: inline-block; text-decoration: none; text-align: center;
+}
+.menu .mrow button.go.gold { background: var(--gold); }
+.menu .mrow a.go.lnk { background: transparent; color: var(--accent); border: 1px solid #d8cfbd; }
+.mprog { margin: 10px 4px 0; }
+.mprog .prog { background: #ece5d8; border-radius: 5px; height: 5px; overflow: hidden; }
+.mprog .prog i { display: block; height: 5px; background: var(--gold); border-radius: 5px; }
+.mprog-t { text-align: center; color: var(--muted); font-size: calc(var(--font-size) - 5px); margin-top: 4px; }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
