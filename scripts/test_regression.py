@@ -319,8 +319,8 @@ print("== 14. Компактное меню, статусы, красные мо
 app = read("app.js")
 for tok in ("LS_DONE", "function markDone", "function doneState", "function sectionId",
             "RED_FULL_RE", "RED_START_RE", "RED_PREFIX_RE", "function markLine",
-            "let resumePage", "m-red", "upd-ok", "upd-bad", "chead",
-            "Продолжить со страницы", "Читать заново", "Обновлено сегодня", "Не обновлено",
+            "let resumePage", "m-red", "upd-ok", "upd-bad", "mrow",
+            "со стр. ", "mprog", "Обновлено сегодня", "Не обновлено",
             "addEventListener(\"scroll\"", "showPage(Math.min(p, pageCount - 1))"):
     check("app.js: " + tok, tok in app)
 check("app.js: тост «Начальный экран» убран (v12)", "Начальный экран: чтение дня" not in app)
@@ -360,7 +360,8 @@ check("app.js: порядок меню — утро → кафизма → чт�
       0 < iu < id_ < ir < iv < ip, f"{iu},{id_},{ir},{iv},{ip}")
 check("app.js: кнопка «Слушать (VK)» в карточке утреннего правила", 'id="menu-utro-vk"' in app and "audio-2001240055_36240055" in app)
 check("app.js: кнопка «Слушать (VK)» в карточке вечернего правила", 'id="menu-vecher-vk"' in app and "audio-2001240054_36240054" in app)
-check("app.js: бейдж молитв — цифра в правом углу кнопки", '<span class="due">' in app)
+check("app.js: бейдж молитв — цифра у названия строки (v12.9.11)", 'class="mbadge"' in app)
+check("app.js: строки меню с крестиками и отметками (v12.9.11)", "mcr" in app and "mdone" in app and "mprog" in app and "mtitle" in app)
 check("app.js: молитва открывается по названию в списке", "openPrayer(el.dataset.pr)" in app)
 check("app.js: напоминание за 15 минут накануне (v12.9)", "function prayerReminder" in app and '"menu-remind"' in app and "Через 15 минут" in app)
 check("index.html: кнопка «‹ Назад» на месте", 'id="btn-back"' in html)
@@ -372,9 +373,9 @@ if os.path.exists("style.css"):
                 ".chead", ".done-line", "span.mark", "#a02128"):
         check("style.css: " + tok, tok in css)
     check("style.css: .slava красный #a02128 (v12)", ".slava" in css and "#8a1f1f" not in css)
-    check("style.css: компактные карточки + дата (v12.5/v12.9.4 — 6 карточек на экране)",
-          "padding: 1px 6px 6px" in css and "font-size: 27px" in css and "font-size: 17px" in css
-          and "font-size: 15.5px" in css and ".menu-date" in css and "white-space: nowrap" in css
+    check("style.css: компактные строки меню + дата (v12.9.11 — всё на одном экране)",
+          ".mrow {" in css and ".mt {" in css and ".mprog" in css
+          and ".menu-date" in css and "white-space: nowrap" in css
           and ".blk.note" in css and "color: #45423c" in css)
     check("style.css: сплэш убран (возврат к обычной загрузке)", "#splash" not in css and ".s-burst" not in css)
 
