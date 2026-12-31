@@ -28,6 +28,7 @@ const DEFAULT_PROXIES = [
 const LS_READER = "psalt_reader";
 const LS_PROXIES = "psalt_proxies";
 const LS_FONT = "psalt_font";
+const LS_AUDIO_DAY = "psalt_audio_day";     // отметка «аудио дня скачано для офлайна»
 const LS_HISTORY = "psalt_history";
 const LS_CACHE_TODAY = "psalt_today";
 const LS_LISTS = "psalt_lists_"; // + номер кафизмы
@@ -1583,6 +1584,8 @@ async function openRuleView(file, doneKey, subKey, backFn) {
 const AUD_BASE = "audio/wp-content/uploads/psalms/";
 const AUD_FALLBACK = "https://hram-petr-fevronia.ru/psalms/wp-content/uploads/psalms/";
 const LISTEN_STOP_RE = /^(Псаломъ|Слава, и ныне|Слава:|И ныне:|Псалтирь|Трисвятое|Таже|Господи, помилуй\. \(40|Приидите|Подаждь|и яко Благ|Темже|\(Поклон\)|Милосердный Господи|Помяни, Господи)/;
+// стоп хвостовой молитвы после имён: следующая структурная строка (v12.9.10)
+const TAIL_STOP_RE = /^(Псаломъ|Слава|И ныне:|Трисвятое|Таже|Господи, помилуй|Приидите|Милосердный Господи|Помяни, Господи|Спаси и помилуй|Псалтирь|Кафизма|\(поклон\))/;
 let listenSteps = null;
 let listenPage = 0;
 let listenKath = "";
@@ -1712,6 +1715,14 @@ function buildListenSteps(text, kath) {
         if (LISTEN_STOP_RE.test(t2)) break;
         nm.push(t2);
       }
+      // хвост молитвы после имён: «Подаждь…» / «и яко Благ…» / «Темже милостив…» —
+      // собираем до следующего структурного заголовка (раньше хвост упокоения терялся)
+      for (; j < lines.length; j++) {
+        const t3 = lines[j].trim();
+        if (!t3) continue;
+        if (TAIL_STOP_RE.test(t3)) break;
+        tails.push(t3);
+      }
       closeBlock();
       items.push({ n: [kind, nm, head, tails] });
       i = j;
@@ -1726,13 +1737,22 @@ function buildListenSteps(text, kath) {
 async function showListen() {
   viewMode = "listen";
   const seq = ++showKathSeq;
+  const todayStr = moscowDateStr();
   let data = null;
   try { data = JSON.parse(localStorage.getItem(LS_CACHE_TODAY) || "null"); } catch (e) { data = null; }
-  if (!data || !data.text) {
+  const fresh = !!(data && data.text && data.date === todayStr);
+  if (!fresh) {
+    // кэша нет или он вчерашний — догружаем актуальную кафизму дня (v12.9.10)
     try {
       const r = await fetch("data/latest.json", { cache: "no-store" });
-      if (r.ok) { const l = await r.json(); if (l && l.text) data = { date: l.date, kathisma: l.kathisma, text: l.text }; }
-    } catch (e) { /* нет файла */ }
+      if (r.ok) {
+        const l = await r.json();
+        if (l && l.text && l.date === todayStr) {
+          data = { date: l.date, kathisma: l.kathisma, text: l.text };
+          saveToday(data);
+        }
+      }
+    } catch (e) { /* нет файла или офлайн */ }
   }
   if (seq !== showKathSeq || viewMode !== "listen") return;
   if (!data || !data.text) { setStatus("Кафизма дня не загружена — при первом открытии нужна связь. Нажмите ⟳."); return; }
@@ -1740,6 +1760,16 @@ async function showListen() {
   listenSteps = buildListenSteps(injectNames(data.text), listenKath);
   listenPage = 0;
   showListenStep(0);
+}
+
+// Иконка кнопки «скачать всё для офлайна»: дискета + бумажный самолёт
+const DL_ICON = '<svg class="dl-ico" width="21" height="14" viewBox="0 0 34 22" aria-hidden="true"><path d="M2 2h14l4 4v14H2z" fill="currentColor" opacity=".92"/><rect x="5.2" y="3.6" width="7" height="5.4" rx="1" fill="#fff"/><rect x="4.2" y="13.4" width="9.6" height="5.6" rx="1" fill="#fff"/><path d="M20 17.5l12.5-5.8L20 5.8v3.8l7.4 2.1-7.4 2.1z" fill="currentColor"/></svg>';
+function dlState() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_AUDIO_DAY) || "null");
+    if (d && d.date === moscowDateStr() && String(d.kathisma) === String(listenKath)) return "✓ Аудио дня скачано — офлайн";
+  } catch (e) {}
+  return "Скачать все блоки для офлайна";
 }
 
 function showListenStep(i) {
@@ -1755,7 +1785,8 @@ function showListenStep(i) {
   const pi = document.getElementById("page-indicator");
   if (pi) pi.textContent = "—";
   document.getElementById("kathisma-line").textContent = listenKath ? "Слушаем кафизму " + listenKath : "Слушаем кафизму";
-  let html = '<div class="flow"><div class="kathisma-title">' + esc(st.title) + "</div>";
+  let html = '<div class="flow"><div class="kathisma-title listen-title">' + esc(st.title) + "</div>";
+  html += '<div class="dl-row"><button class="go listen-dl" id="listen-dl">' + DL_ICON + '<span id="dl-label">' + dlState() + "</span></button></div>";
   for (const it of st.items) {
     if (it.a) html += '<div class="aud"><div class="aud-t">' + esc(it.a[1]) + '</div><audio controls preload="none" src="' + esc(it.a[0]) + '" data-alt="' + esc(it.a[0].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"></audio></div>';
     else if (it.b) {
@@ -1774,6 +1805,33 @@ function showListenStep(i) {
   html += '<button class="go accent next-btn">На главный экран</button>';
   html += '</div><div class="aud-note">Аудио хранится в приложении; прослушанное остаётся в кэше и работает офлайн.</div>';
   c.innerHTML = html;
+  // заголовок слушания: одна строка, автоподгон размера (v12.9.10)
+  const tt = document.querySelector("#content .listen-title");
+  if (tt) {
+    tt.style.whiteSpace = "nowrap";
+    let fs = 19;
+    tt.style.fontSize = fs + "px";
+    while (tt.scrollWidth > tt.clientWidth && fs > 13) { fs -= 0.5; tt.style.fontSize = fs + "px"; }
+  }
+  // «скачать всё для офлайна»: догружаем все аудио текущего дня — перехватится service worker
+  const dl = document.getElementById("listen-dl");
+  if (dl) dl.addEventListener("click", async () => {
+    const urls = [];
+    for (const it of st.items) {
+      if (it.a) urls.push(it.a[0]);
+      else if (it.b) for (const au of it.b.auds) urls.push(au[0]);
+    }
+    const uniq = [...new Set(urls)];
+    const label = document.getElementById("dl-label");
+    let done = 0;
+    for (const u of uniq) {
+      try { await fetch(u); } catch (e) {}
+      done++;
+      if (label) label.textContent = "Скачано " + done + "/" + uniq.length + "…";
+    }
+    if (label) label.textContent = "✓ Аудио дня скачано — офлайн";
+    try { localStorage.setItem(LS_AUDIO_DAY, JSON.stringify({ date: moscowDateStr(), kathisma: listenKath })); } catch (e) {}
+  });
   const allA = c.querySelectorAll("audio");
   allA.forEach((au) => {
     au.addEventListener("play", () => { allA.forEach((b) => { if (b !== au) b.pause(); }); });

@@ -7,6 +7,7 @@
   --ok: #2e7d32;
   --bad: #b3261e;
   --font-size: 18px;
+  --menu-fs: calc(var(--font-size) + 1px); /* шрифт меню: чуть крупнее базы, реагирует на кнопки шрифта */
 }
 @font-face {
   font-family: "PonomarUnicode";
@@ -96,6 +97,14 @@ select {
   text-align: center; font-size: 1.3em; color: var(--accent);
   font-weight: bold; margin: 6px 0 2px; letter-spacing: .5px;
 }
+/* слушание: заголовок в одну строку (автоподгон в app.js) */
+.listen-title { white-space: nowrap; }
+.dl-row { display: flex; justify-content: center; margin: 6px 0 0; }
+.listen-dl {
+  display: inline-flex; align-items: center; gap: 7px; width: auto; margin: 0;
+  padding: 5px 12px; font-size: calc(var(--font-size) - 4px); border-radius: 9px;
+}
+.dl-ico { flex: none; }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
@@ -173,19 +182,19 @@ input, textarea {
   padding: 4px 10px 4px; margin: 1px 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 .menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.menu .card .ct { font-weight: bold; color: var(--accent); font-size: 27px; line-height: 1.02; }
-.menu .card .cs { color: #45423c; font-size: 17px; margin-top: 1px; line-height: 1.25; }
+.menu .card .ct { font-weight: bold; color: var(--accent); font-size: calc(var(--font-size) + 9px); line-height: 1.02; }
+.menu .card .cs { color: #45423c; font-size: var(--menu-fs); margin-top: 1px; line-height: 1.25; }
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
 .menu .card button.go, .menu .card a.go {
   margin-top: 2px; border: none; background: var(--accent); color: #fff;
-  padding: 4px 12px; border-radius: 8px; font-size: 15.5px; cursor: pointer; width: 100%;
+  padding: 4px 12px; border-radius: 8px; font-size: calc(var(--font-size) - 2px); cursor: pointer; width: 100%;
   position: relative; display: block; text-decoration: none; text-align: center;
 }
 .menu .card button.go.gold { background: var(--gold); }
-.done-line { color: var(--ok); font-weight: 600; font-size: 14px; margin-top: 4px; text-align: center; }
-.upd-ok, .upd-bad { display: block; font-size: 14px; font-weight: 600; margin-top: 2px; }
+.done-line { color: var(--ok); font-weight: 600; font-size: calc(var(--font-size) - 4px); margin-top: 4px; text-align: center; }
+.upd-ok, .upd-bad { display: block; font-size: calc(var(--font-size) - 4px); font-weight: 600; margin-top: 2px; }
 .upd-ok { color: var(--ok); }
 .upd-bad { color: var(--bad); }
 #kathisma-line { cursor: pointer; }
