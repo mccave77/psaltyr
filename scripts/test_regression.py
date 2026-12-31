@@ -84,7 +84,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind", "kath-listen"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind", "kath-listen", "listen-dl", "dl-label"})  # динамические кнопки меню и site-alert создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -429,6 +429,11 @@ check("app.js: пагинация не трогает listen-экраны", 'vie
 check("app.js: свайпы listen — ветки есть",
       'if (viewMode === "listen" || viewMode === "listen-names") {' in app)
 check("app.js: аудио не предзагружается", 'preload="none"' in app)
+check("app.js: свежесть кэша в слушании (v12.9.10)", "l.date === todayStr" in app and "saveToday(data)" in app)
+check("app.js: хвост молитвы после имён собирается (v12.9.10)", "TAIL_STOP_RE" in app and app.count("tails.push") >= 2)
+check("app.js: заголовок слушания в одну строку", "listen-title" in app and "scrollWidth > tt.clientWidth" in app)
+check("app.js: кнопка «скачать всё для офлайна»", "listen-dl" in app and "dl-label" in app and "DL_ICON" in app and "LS_AUDIO_DAY" in app)
+check("style.css: шрифт меню реагирует на кнопку (v12.9.10)", "--menu-fs" in css and "var(--menu-fs)" in css and "listen-dl" in css)
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
