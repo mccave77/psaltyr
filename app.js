@@ -1888,6 +1888,24 @@ function showNames(kind, names, head, tail) {
 const VK_RULE_UTRO = "https://vk.ru/audio-2001240055_36240055";
 const VK_RULE_VECHER = "https://vk.ru/audio-2001240054_36240054";
 
+function fitMenuRows() {
+  // v12.9.11: если заголовок + кнопки не влезают в строку — кнопки переносятся под название (вариант B)
+  document.querySelectorAll("#content .mrow").forEach((row) => {
+    const mtl = row.querySelector(".mtl");
+    const mact = row.querySelector(".mact");
+    if (!mtl || !mact) return;
+    row.classList.remove("wrapped");
+    const mt = mtl.querySelector(".mt");
+    const btns = Array.from(mact.querySelectorAll("button, a"));
+    if (!mt || !btns.length) return;
+    row.classList.add("measure");
+    const headW = mt.scrollWidth; // крест + название + отметка/бейдж в одну строку
+    row.classList.remove("measure");
+    const btnsW = btns.reduce((s, b) => s + b.offsetWidth, 0) + 5 * (btns.length - 1);
+    if (headW + 8 + btnsW > row.clientWidth - 4) row.classList.add("wrapped");
+  });
+}
+
 function showMenu() {
   viewMode = "menu";
   viewingManual = null;
@@ -1959,6 +1977,9 @@ function showMenu() {
     '<div class="mrow"><div class="mtl"><div class="mt">' + MCROSS + '<span class="mtitle">Каноны и акафисты</span></div></div><div class="mact"><button class="go" id="menu-canonics">Открыть</button></div></div>' +
     prsBar +
     "</div>";
+  fitMenuRows();
+  // фирменный шрифт грузится асинхронно — после загрузки пересчитать переносы кнопок
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitMenuRows());
   setBack(false);
   const dateEl = document.querySelector(".menu-date");
   if (dateEl) {
