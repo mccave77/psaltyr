@@ -9,6 +9,8 @@
 v12.9.13 (01.01.2027): икон-кнопки .ib (книжка/стрелка/VK), галочка прочтения в меню убрана, прогресс под кафизмой.
 v12.9.14.1 (01.01.2027): имена слушания листаются колонками как кафизма (без flow-view),
 скролл-листенер не помечает «прочитано» в постраничном режиме (иначе ломалось «Продолжить со страницы»).
+v12.9.14.2 (01.01.2027): резюме «Продолжить со страницы» больше не зависит от отметки «прочитано» —
+ложная дневная отметка из старой версии держала резюме выключенным весь день.
 """
 import ast
 import json
@@ -446,6 +448,8 @@ check("app.js: имена — колонки как в кафизме, без fl
       "v12.9.14.1: БЕЗ flow-view" in app and 'document.body.classList.remove("flow-view");' in app)
 check("app.js: скролл-листенер не помечает прочитанным в постраничном режиме (v12.9.14.1)",
       "if (readingPaged()) return; // v12.9.14.1" in app)
+check("app.js: резюме «Продолжить со страницы» не зависит от отметки прочитано (v12.9.14.2)",
+      'prs.page < prs.total - 1) ? prs.page : null;' in app and '&& !doneState("daily")) ? prs.page : null;' not in app)
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
