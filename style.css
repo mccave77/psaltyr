@@ -1,3 +1,4 @@
+/* v12.9.13 (01.01.2027): икон-кнопки .ib (книжка/стрелка/VK), названия без потолка шрифта — переносятся, кнопки всегда справа; галочка прочтения в меню убрана */
 :root {
   --bg: #faf7f2;
   --fg: #2b2b2b;
@@ -106,30 +107,29 @@ select {
 }
 .dl-ico { flex: none; }
 /* v12.9.11: меню — строки-капсулы (вариант D): всё на одном экране */
-.mrow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 6px; gap: 8px; padding: 8px 2px; border-bottom: 1px solid #e5ddce; }
+.mrow { display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px solid #e5ddce; }
 .mrow:last-of-type { border-bottom: none; }
-.mrow.measure .mtitle { white-space: nowrap; }
-.mtl { min-width: 0; flex: 1 1 0; }
-.mrow.wrapped .mtl { flex: 1 1 auto; }
-.mrow.wrapped .mact { margin-left: 0; padding-left: 34px; }
-.mt { display: flex; align-items: baseline; gap: 7px; font-size: min(var(--font-size), 26px); color: var(--accent); font-weight: bold; line-height: 1.25; }
+.mtl { min-width: 0; flex: 1 1 auto; }
+.mt { display: flex; align-items: center; gap: 8px; font-size: var(--font-size); color: var(--accent); font-weight: bold; line-height: 1.25; }
 .mcr { flex: none; align-self: center; }
-.mdone { color: var(--ok); font-weight: 600; font-size: min(calc(var(--font-size) - 4px), 16px); }
 .mbadge { background: var(--gold); color: #fff; border-radius: 9px; padding: 0 7px; font-size: min(calc(var(--font-size) - 7px), 12px); margin-left: 2px; }
-.msub { font-size: min(calc(var(--font-size) - 4px), 17px); color: #6b655c; margin-top: 1px; line-height: 1.35; }
+.msub { font-size: min(calc(var(--font-size) - 4px), 17px); color: #6b655c; margin-top: 2px; line-height: 1.35; }
 .msub .upd-ok, .msub .upd-bad { display: inline; margin: 0; font-size: inherit; font-weight: 600; }
-.mact { display: flex; gap: 5px; flex: none; }
-.menu .mrow button.go, .menu .mrow a.go {
-  margin: 0; border: none; background: var(--accent); color: #fff;
-  padding: 4px 10px; border-radius: 7px; font-size: min(calc(var(--font-size) - 3px), 17px); white-space: nowrap; cursor: pointer; width: auto;
-  display: inline-block; text-decoration: none; text-align: center;
+.mact { display: flex; align-items: center; gap: 6px; flex: none; }
+/* v12.9.13: икон-кнопки — книжка «читать» (синяя) и стрелка/VK «слушать» (золотая) */
+.menu .mrow .ib {
+  width: clamp(30px, calc(var(--font-size) + 14px), 44px); height: clamp(30px, calc(var(--font-size) + 14px), 44px);
+  display: flex; align-items: center; justify-content: center; flex: none;
+  margin: 0; border: none; border-radius: 8px; background: var(--accent); color: #fff;
+  padding: 0; cursor: pointer; text-decoration: none;
 }
-.menu .mrow button.go.gold { background: var(--gold); }
-.menu .mrow a.go.lnk { background: transparent; color: var(--accent); border: 1px solid #d8cfbd; }
-.mprog { margin: 10px 4px 0; }
+.menu .mrow .ib.gold { background: var(--gold); }
+.menu .mrow .ib .ib-i { width: 64%; height: 64%; display: block; }
+.menu .mrow .ib.vk { font-size: clamp(11px, calc(var(--font-size) * 0.45), 18px); font-weight: 700; letter-spacing: .5px; }
+.mprog { margin: 6px 0 2px; }
 .mprog .prog { background: #ece5d8; border-radius: 5px; height: 5px; overflow: hidden; }
 .mprog .prog i { display: block; height: 5px; background: var(--gold); border-radius: 5px; }
-.mprog-t { text-align: center; color: var(--muted); font-size: min(calc(var(--font-size) - 5px), 14px); margin-top: 4px; }
+.mprog-t { text-align: left; color: var(--muted); font-size: min(calc(var(--font-size) - 5px), 14px); margin-top: 4px; }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
