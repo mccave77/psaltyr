@@ -1095,6 +1095,7 @@ function prevPage() { if (curPage > 0) showPage(curPage - 1); }
     scTimer = setTimeout(() => {
       scTimer = null;
       if (viewMode === "menu") return;
+      if (readingPaged()) return; // v12.9.14.1: постранично — отметка в showPage; горизонтальный скролл колонок не о прочтении
       try {
         if (c.scrollHeight - c.scrollTop - c.clientHeight < 60) markDone(sectionId());
       } catch (e) { /* без отметок */ }
@@ -1888,7 +1889,9 @@ function showNames(kind, names, head, tail) {
   const c = document.getElementById("content");
   clearColumnStyles(c);
   document.body.classList.remove("menu-view");
-  document.body.classList.add("flow-view");
+  // v12.9.14.1: БЕЗ flow-view — иначе CSS перебивает колонки (overflow: visible),
+  // тапы/свайпы не листают контент; имена листаются точно как кафизма
+  document.body.classList.remove("flow-view");
   const pi = document.getElementById("page-indicator");
   if (pi) pi.textContent = "—";
   const cap = kind === "health" ? "О здравии" : "Об упокоении";
