@@ -2002,7 +2002,9 @@ function showMenu() {
     viewingRule = null;
     // «Продолжить со страницы N»: позиция восстанавливается после пагинации (v12)
     const prs = JSON.parse(localStorage.getItem(LS_PROGRESS) || "null");
-    resumePage = (prs && prs.date === todayStr && prs.kathisma === kath && prs.total > 1 && prs.page > 0 && prs.page < prs.total - 1 && !doneState("daily")) ? prs.page : null;
+    // v12.9.14.2: без !doneState("daily") — ложная отметка «прочитано» (писалась до 12.9.14.1)
+    // держала резюме выключенным весь день; «не дочитано» уже гарантирует prs.page < prs.total - 1
+    resumePage = (prs && prs.date === todayStr && prs.kathisma === kath && prs.total > 1 && prs.page > 0 && prs.page < prs.total - 1) ? prs.page : null;
     updateDaily(true);
   });
   const br = document.getElementById("menu-readings");
