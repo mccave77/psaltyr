@@ -7,6 +7,8 @@
 Код возврата 0 — все проверки пройдены.
 
 v12.9.13 (01.01.2027): икон-кнопки .ib (книжка/стрелка/VK), галочка прочтения в меню убрана, прогресс под кафизмой.
+v12.9.14.1 (01.01.2027): имена слушания листаются колонками как кафизма (без flow-view),
+скролл-листенер не помечает «прочитано» в постраничном режиме (иначе ломалось «Продолжить со страницы»).
 """
 import ast
 import json
@@ -440,6 +442,10 @@ check("app.js: кнопка «скачать всё для офлайна»", "l
 check("style.css: шрифт меню отделён от шрифта чтения (v12.9.14)", "--menu-size" in css and "var(--menu-size)" in css and "--menu-fs" not in css and "listen-dl" in css)
 check("app.js: шрифт меню — своя настройка (v12.9.14)", "LS_FONT_MENU" in app and "setMenuFont" in app and '(viewMode === "menu" ? setMenuFont : setFont)(+1)' in app)
 check("app.js: имена в слушании постранично (v12.9.14)", "if (readingPaged()) { curPage = 0; paginateCore(); }" in app and "else if (curPage > 0) prevPage();" in app)
+check("app.js: имена — колонки как в кафизме, без flow-view (v12.9.14.1)",
+      "v12.9.14.1: БЕЗ flow-view" in app and 'document.body.classList.remove("flow-view");' in app)
+check("app.js: скролл-листенер не помечает прочитанным в постраничном режиме (v12.9.14.1)",
+      "if (readingPaged()) return; // v12.9.14.1" in app)
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
