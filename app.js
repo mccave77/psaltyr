@@ -30,6 +30,7 @@ const DEFAULT_PROXIES = [
 const LS_READER = "psalt_reader";
 const LS_PROXIES = "psalt_proxies";
 const LS_FONT = "psalt_font";
+const LS_FONT_MENU = "psalt_font_menu"; // v12.9.14: отдельный шрифт главного экрана — на блоки не влияет
 const LS_AUDIO_DAY = "psalt_audio_day";     // отметка «аудио дня скачано для офлайна»
 const LS_HISTORY = "psalt_history";
 const LS_CACHE_TODAY = "psalt_today";
@@ -785,8 +786,8 @@ document.getElementById("btn-update").addEventListener("click", () => {
   }
   updateDaily(true);
 });
-document.getElementById("btn-font-plus").addEventListener("click", () => setFont(+1));
-document.getElementById("btn-font-minus").addEventListener("click", () => setFont(-1));
+document.getElementById("btn-font-plus").addEventListener("click", () => (viewMode === "menu" ? setMenuFont : setFont)(+1));
+document.getElementById("btn-font-minus").addEventListener("click", () => (viewMode === "menu" ? setMenuFont : setFont)(-1));
 (function () { const bh = document.getElementById("btn-history"); if (bh) bh.addEventListener("click", showHistory); })();
 document.getElementById("btn-settings").addEventListener("click", () => {
   const s = getSettings();
@@ -869,7 +870,16 @@ function setFont(delta) {
   localStorage.setItem(LS_FONT, String(px));
   document.documentElement.style.setProperty("--font-size", px + "px");
 }
+/* v12.9.14: шрифт главного экрана — своя настройка; кнопки в меню меняют только его,
+   шрифты внутри блоков (чтение, правило, слушание) остаются как настроены в блоке */
+function setMenuFont(delta) {
+  let px = parseInt(localStorage.getItem(LS_FONT_MENU) || "18", 10) + delta * 2;
+  px = Math.max(13, Math.min(44, px));
+  localStorage.setItem(LS_FONT_MENU, String(px));
+  document.documentElement.style.setProperty("--menu-size", px + "px");
+}
 setFont(0);
+setMenuFont(0);
 
 document.getElementById("settings-modal").addEventListener("change", (e) => {
   if (e.target.id === "reader-input") localStorage.setItem(LS_READER, e.target.value.trim() || "Маккавеев");
@@ -1217,7 +1227,14 @@ document.addEventListener("touchend", (e) => {
   }
   if (viewMode === "listen" || viewMode === "listen-names") {
     if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
-      if (viewMode === "listen-names") { if (dx > 0) showListenStep(listenPage); }
+      if (viewMode === "listen-names") {
+        // v12.9.14: свайпы листают страницы имён; вправо на первой — назад к шагу слушания
+        if (readingPaged()) {
+          if (dx < 0) nextPage();
+          else if (curPage > 0) prevPage();
+          else showListenStep(listenPage);
+        } else if (dx > 0) showListenStep(listenPage);
+      }
       else if (dx > 0) { if (listenPage > 0) showListenStep(listenPage - 1); else showMenu(); }
       else if (listenSteps && listenPage < listenSteps.length - 1) showListenStep(listenPage + 1);
     }
@@ -1882,6 +1899,8 @@ function showNames(kind, names, head, tail) {
   if (tail) html += '<div class="blk">' + tail.map((l) => lineDiv(l)).join("") + "</div>";
   html += "</div>";
   c.innerHTML = html;
+  // v12.9.14: имена в слушании листаются постранично — как при чтении кафизмы
+  if (readingPaged()) { curPage = 0; paginateCore(); }
   setBack(true, () => showListenStep(listenPage));
 }
 

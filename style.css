@@ -8,7 +8,7 @@
   --ok: #2e7d32;
   --bad: #b3261e;
   --font-size: 18px;
-  --menu-fs: calc(var(--font-size) + 1px); /* шрифт меню: чуть крупнее базы, реагирует на кнопки шрифта */
+  --menu-size: 18px; /* шрифт главного экрана: своя настройка — кнопки в меню меняют только его */
 }
 @font-face {
   font-family: "PonomarUnicode";
@@ -110,26 +110,26 @@ select {
 .mrow { display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px solid #e5ddce; }
 .mrow:last-of-type { border-bottom: none; }
 .mtl { min-width: 0; flex: 1 1 auto; }
-.mt { display: flex; align-items: center; gap: 8px; font-size: var(--font-size); color: var(--accent); font-weight: bold; line-height: 1.25; }
+.mt { display: flex; align-items: center; gap: 8px; font-size: var(--menu-size); color: var(--accent); font-weight: bold; line-height: 1.25; }
 .mcr { flex: none; align-self: center; }
-.mbadge { background: var(--gold); color: #fff; border-radius: 9px; padding: 0 7px; font-size: min(calc(var(--font-size) - 7px), 12px); margin-left: 2px; }
-.msub { font-size: min(calc(var(--font-size) - 4px), 17px); color: #6b655c; margin-top: 2px; line-height: 1.35; }
+.mbadge { background: var(--gold); color: #fff; border-radius: 9px; padding: 0 7px; font-size: min(calc(var(--menu-size) - 7px), 12px); margin-left: 2px; }
+.msub { font-size: min(calc(var(--menu-size) - 4px), 17px); color: #6b655c; margin-top: 2px; line-height: 1.35; }
 .msub .upd-ok, .msub .upd-bad { display: inline; margin: 0; font-size: inherit; font-weight: 600; }
 .mact { display: flex; align-items: center; gap: 6px; flex: none; }
 /* v12.9.13: икон-кнопки — книжка «читать» (синяя) и стрелка/VK «слушать» (золотая) */
 .menu .mrow .ib {
-  width: clamp(30px, calc(var(--font-size) + 14px), 44px); height: clamp(30px, calc(var(--font-size) + 14px), 44px);
+  width: clamp(30px, calc(var(--menu-size) + 14px), 44px); height: clamp(30px, calc(var(--menu-size) + 14px), 44px);
   display: flex; align-items: center; justify-content: center; flex: none;
   margin: 0; border: none; border-radius: 8px; background: var(--accent); color: #fff;
   padding: 0; cursor: pointer; text-decoration: none;
 }
 .menu .mrow .ib.gold { background: var(--gold); }
 .menu .mrow .ib .ib-i { width: 64%; height: 64%; display: block; }
-.menu .mrow .ib.vk { font-size: clamp(11px, calc(var(--font-size) * 0.45), 18px); font-weight: 700; letter-spacing: .5px; }
+.menu .mrow .ib.vk { font-size: clamp(11px, calc(var(--menu-size) * 0.45), 18px); font-weight: 700; letter-spacing: .5px; }
 .mprog { margin: 6px 0 2px; }
 .mprog .prog { background: #ece5d8; border-radius: 5px; height: 5px; overflow: hidden; }
 .mprog .prog i { display: block; height: 5px; background: var(--gold); border-radius: 5px; }
-.mprog-t { text-align: left; color: var(--muted); font-size: min(calc(var(--font-size) - 5px), 14px); margin-top: 4px; }
+.mprog-t { text-align: left; color: var(--muted); font-size: min(calc(var(--menu-size) - 5px), 14px); margin-top: 4px; }
 .psalm-range { text-align: center; color: var(--muted); font-size: .85em; margin-bottom: 10px; }
 .psalm-top { break-inside: avoid; }
 .overtext, .slava, .kathisma-title, .date-line, .psalm-range { break-inside: avoid; }
@@ -208,7 +208,7 @@ input, textarea {
 }
 .menu .card .chead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .menu .card .ct { font-weight: bold; color: var(--accent); font-size: calc(var(--font-size) + 9px); line-height: 1.02; }
-.menu .card .cs { color: #45423c; font-size: var(--menu-fs); margin-top: 1px; line-height: 1.25; }
+.menu .card .cs { color: #45423c; font-size: var(--font-size); margin-top: 1px; line-height: 1.25; }
 .menu .card .prog { background: #ece5d8; border-radius: 6px; height: 7px; margin-top: 8px; overflow: hidden; }
 .menu .card .prog i { display: block; height: 7px; background: var(--gold); border-radius: 6px; }
 .menu .card .plabel { color: var(--muted); font-size: 0.78em; margin-top: 3px; }
@@ -219,7 +219,7 @@ input, textarea {
 }
 .menu .card button.go.gold { background: var(--gold); }
 .done-line { color: var(--ok); font-weight: 600; font-size: calc(var(--font-size) - 4px); margin-top: 4px; text-align: center; }
-.upd-ok, .upd-bad { display: block; font-size: calc(var(--font-size) - 4px); font-weight: 600; margin-top: 2px; }
+.upd-ok, .upd-bad { display: block; font-size: calc(var(--menu-size) - 4px); font-weight: 600; margin-top: 2px; }
 .upd-ok { color: var(--ok); }
 .upd-bad { color: var(--bad); }
 #kathisma-line { cursor: pointer; }
