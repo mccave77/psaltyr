@@ -1851,6 +1851,40 @@ setInterval(() => {
 }, 4000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) mediaNudge(mediaEl); });
 
+/* v12.9.16: автоскачивание аудио дня. Первое нажатие запуска аудио докачивает все
+   псалмы и молитвы текущего дня в фоновом режиме (fetch проходит через service worker
+   и оседает в кэше): офлайн-кнопка становится необязательной, а фоновому
+   воспроизведению гарантирован буфер без сетевой зависимости. */
+let dayDlRunning = false;
+async function downloadDayAudio() {
+  if (dayDlRunning) return;
+  dayDlRunning = true;
+  try {
+    const urls = [];
+    (listenSteps || []).forEach((s) => s.items.forEach((it) => {
+      if (it.a) urls.push(it.a[0]);
+      else if (it.b) it.b.auds.forEach((au) => urls.push(au[0]));
+    }));
+    const uniq = [...new Set(urls)];
+    const label = document.getElementById("dl-label");
+    let done = 0;
+    for (const u of uniq) {
+      try { await fetch(u); } catch (e) { /* пропускаем недоступные */ }
+      done++;
+      if (label) label.textContent = "Скачано " + done + "/" + uniq.length + "…";
+    }
+    try { localStorage.setItem(LS_AUDIO_DAY, JSON.stringify({ date: moscowDateStr(), kathisma: listenKath })); } catch (e) {}
+    if (label) label.textContent = dlState();
+  } finally { dayDlRunning = false; }
+}
+function maybeAutoDownload() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_AUDIO_DAY) || "null");
+    if (d && d.date === moscowDateStr() && String(d.kathisma) === String(listenKath)) return;
+  } catch (e) {}
+  downloadDayAudio();
+}
+
 function showListenStep(i) {
   const steps = listenSteps;
   if (!steps || !steps.length) return;
@@ -1894,29 +1928,14 @@ function showListenStep(i) {
   }
   // «скачать всё для офлайна»: догружаем все аудио текущего дня — перехватится service worker
   const dl = document.getElementById("listen-dl");
-  if (dl) dl.addEventListener("click", async () => {
-    const urls = [];
-    for (const it of st.items) {
-      if (it.a) urls.push(it.a[0]);
-      else if (it.b) for (const au of it.b.auds) urls.push(au[0]);
-    }
-    const uniq = [...new Set(urls)];
-    const label = document.getElementById("dl-label");
-    let done = 0;
-    for (const u of uniq) {
-      try { await fetch(u); } catch (e) {}
-      done++;
-      if (label) label.textContent = "Скачано " + done + "/" + uniq.length + "…";
-    }
-    if (label) label.textContent = "✓ Аудио дня скачано — офлайн";
-    try { localStorage.setItem(LS_AUDIO_DAY, JSON.stringify({ date: moscowDateStr(), kathisma: listenKath })); } catch (e) {}
-  });
+  if (dl) dl.addEventListener("click", () => downloadDayAudio());
   const allA = c.querySelectorAll("audio");
   allA.forEach((au) => {
     au.addEventListener("play", () => {
       allA.forEach((b) => { if (b !== au) b.pause(); });
       if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
       setMediaSession(au);
+      maybeAutoDownload(); // v12.9.16: первое нажатие запуска — докачать аудио дня в фоне
     });
     if (au.hasAttribute("data-alt")) au.addEventListener("error", () => {
       if (au.getAttribute("src") !== au.getAttribute("data-alt")) { au.setAttribute("src", au.getAttribute("data-alt")); au.load(); }
