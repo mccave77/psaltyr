@@ -29,6 +29,13 @@ v12.9.19 (02.01.2027): старт блока без подмены источн�
 (loadedmetadata + canplay + отложенная проверка); реатач вывода в фоне — только первые 60 c
 после смены источника и в цепочке без потока (периодический реатач единого потока слышен
 как заминка); сторож требует две подряд заминки (8 c), однократная буферная не дёргает звук.
+v12.9.20 (02.01.2027): устройство — play() ещё в полёте, когда подмена ставит паузу:
+обещание отклоняется (AbortError), и обработчик через 1,5 c перезагружал источник —
+звук играл «заново с начала» (повтор первых 1–2 c). AbortError игнорируется, ретраи только
+если трек так и не играет, перезагрузка — с восстановлением позиции. Реатач в фоне:
+окно риска 60 c отсчитывается от реального старта источника (qPlay/подмены/nudge),
+а не от каждого play() — иначе реатач сам продлевал окно и дёргал звук каждые 20 c.
+nudge для blob — пауза+пуск без load() (без перечитывания 12+ МБ).
 """
 import ast
 import json
@@ -475,8 +482,18 @@ check("app.js: предзагрузка очереди целиком в пам�
       'function mediaBlob' in app and 'URL.createObjectURL' in app and 'function mediaApplyBlob' in app and
       'for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j], j !== idx);' in app and
       '.startsWith("blob:")) return; // v12.9.17: blob не имеет alt-fallback' in app)
-check("app.js: повтор play() при отказе (v12.9.15)",
-      'p.catch(() => {' in app and 'setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);' in app)
+check("app.js: повтор play() при отказе (v12.9.15, скорректирован в v12.9.20)",
+      'if (e && e.name === "AbortError") return;' in app and
+      'setTimeout(() => { try { if (!el.paused) return; const t = el.currentTime || 0; el.load(); resumeAt(el, t, true); el.play(); } catch (e2) {} }, 1500);' in app)
+check("app.js: AbortError от нашей паузы не перезапускает звук с начала (v12.9.20)",
+      'AbortError' in app and 'if (!el.paused) return; el.play();' in app)
+check("app.js: окно риска реатача — от реального старта источника (v12.9.20)",
+      'lastSourceAt = Date.now(); // v12.9.20: реальный старт источника' in app and
+      'lastSourceAt = Date.now(); // v12.9.20: подмена источника' in app and
+      'lastSourceAt = Date.now();\n      const p = el.play();' in app)
+check("app.js: nudge для blob без load() — пауза+пуск (v12.9.20)",
+      'el.currentSrc.startsWith("blob:")) {' in app and
+      '// v12.9.20: у blob-источника позиция и данные уже в памяти' in app)
 check("app.js: сторож требует две подряд заминки (v12.9.19)",
       'if (mediaStall >= 1) mediaNudge(el);' in app and 'let mediaStall = 0;' in app and
       'else mediaStall = 0;' in app)
