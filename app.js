@@ -1792,6 +1792,65 @@ function dlState() {
   return "Скачать все блоки для офлайна";
 }
 
+/* v12.9.15: фоновое воспроизведение. При блокировке экрана текущий трек доигрывает, а следующий
+   стартует без звука: у него preload="none" (сеть в фоне тормозится) и вывод не подключён.
+   Комплекс: (1) MediaSession — сессия для ОС и кнопки на экране блокировки;
+   (2) предзагрузка следующего трека очереди, пока играет текущий;
+   (3) повтор play() при отказе; (4) сторож «время стоит при готовом буфере»;
+   (5) возврат на экран — автоперезапуск вывода (то, что раньше делали вручную паузой). */
+let mediaEl = null, mediaChain = null, mediaQi = -1, mediaWatch = -1;
+function mediaTitle(el) {
+  const it = el.closest ? el.closest(".aud-item, .aud") : null;
+  const t = it ? it.querySelector(".aud-t") : null;
+  return (t && t.textContent.trim()) || "Слушание";
+}
+function setMediaSession(el) {
+  mediaEl = el;
+  if (!("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: mediaTitle(el), artist: "Маккавеев А. В.", album: "Псалтирь — слушание"
+    });
+    navigator.mediaSession.playbackState = "playing";
+  } catch (e) { /* без сессии */ }
+}
+function mediaState(state) {
+  if (!("mediaSession" in navigator)) return;
+  try { navigator.mediaSession.playbackState = state; } catch (e) { /* без сессии */ }
+}
+/* автоперезапуск вывода с сохранением позиции (эквивалент ручной паузы → пуска) */
+function mediaNudge(el) {
+  if (!el || el.paused || el.ended) return;
+  const t = el.currentTime || 0;
+  try {
+    el.pause();
+    el.load();
+    el.addEventListener("loadedmetadata", () => { try { el.currentTime = t; } catch (e) {} }, { once: true });
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* не смогли */ }
+}
+if ("mediaSession" in navigator) {
+  try {
+    navigator.mediaSession.setActionHandler("play", () => { if (mediaEl) mediaEl.play(); });
+    navigator.mediaSession.setActionHandler("pause", () => { if (mediaEl) mediaEl.pause(); });
+    navigator.mediaSession.setActionHandler("previoustrack", () => {
+      if (mediaChain && mediaQi > 0) { mediaQi -= 1; mediaChain.play(mediaQi); }
+    });
+    navigator.mediaSession.setActionHandler("nexttrack", () => {
+      if (mediaChain && mediaQi + 1 < mediaChain.list.length) { mediaQi += 1; mediaChain.play(mediaQi); }
+    });
+  } catch (e) { /* без обработчиков */ }
+}
+/* сторож: трек «играет», но время стоит при готовом буфере — тихий сбой вывода; перезапускаем */
+setInterval(() => {
+  const el = mediaEl;
+  if (!el || el.paused || el.ended) { mediaWatch = -1; return; }
+  if (mediaWatch >= 0 && el.currentTime === mediaWatch && el.readyState >= 2) mediaNudge(el);
+  mediaWatch = el.currentTime;
+}, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) mediaNudge(mediaEl); });
+
 function showListenStep(i) {
   const steps = listenSteps;
   if (!steps || !steps.length) return;
@@ -1854,7 +1913,11 @@ function showListenStep(i) {
   });
   const allA = c.querySelectorAll("audio");
   allA.forEach((au) => {
-    au.addEventListener("play", () => { allA.forEach((b) => { if (b !== au) b.pause(); }); });
+    au.addEventListener("play", () => {
+      allA.forEach((b) => { if (b !== au) b.pause(); });
+      if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
+      setMediaSession(au);
+    });
     if (au.hasAttribute("data-alt")) au.addEventListener("error", () => {
       if (au.getAttribute("src") !== au.getAttribute("data-alt")) { au.setAttribute("src", au.getAttribute("data-alt")); au.load(); }
     });
@@ -1864,11 +1927,32 @@ function showListenStep(i) {
     const btn = bEl.querySelector(".listen-play");
     if (!btn || !list.length) return;
     let qi = -1;
-    btn.addEventListener("click", () => { list.forEach((a) => a.pause()); qi = 0; list[0].play(); });
+    // v12.9.15: следующий трек буферизуем заранее — при блокировке экрана сеть тормозится,
+    // и незагруженный следующий стартует без звука
+    const qPreload = (idx) => {
+      const nx = list[idx + 1];
+      if (nx && nx.getAttribute("preload") !== "auto") { nx.setAttribute("preload", "auto"); try { nx.load(); } catch (e) {} }
+    };
+    const qPlay = (idx) => {
+      const el = list[idx];
+      if (!el) return;
+      mediaChain = { list: list, play: qPlay };
+      mediaQi = idx;
+      qPreload(idx);
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {
+        setTimeout(() => { try { el.play(); } catch (e) {} }, 400);
+        setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);
+      });
+    };
+    btn.addEventListener("click", () => { list.forEach((a) => a.pause()); qi = 0; qPlay(0); });
     list.forEach((a, idx) => {
       a.addEventListener("play", () => { if (qi >= 0 && idx !== qi) qi = idx; });
       a.addEventListener("ended", () => {
-        if (qi >= 0 && idx === qi) { qi = idx + 1; if (qi < list.length) list[qi].play(); else qi = -1; }
+        if (qi >= 0 && idx === qi) {
+          qi = idx + 1;
+          if (qi < list.length) qPlay(qi); else { qi = -1; mediaState("paused"); }
+        }
       });
     });
   });
