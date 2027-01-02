@@ -29,6 +29,13 @@
    Плюс разгрузка на случай сетевого заедания: автозагрузка дня не запускается во время
    потока, файлы качаются с паузой 400 мс между треками. */
 
+/* v12.9.22 (02.01.2027): фон-диагностика заикания. Отзыв: заикание ТОЛЬКО при погашенном
+   экране, раз в 10–15 c; на переднем плане чисто. Действия: (1) реатач (пауза→пуск) в фоне
+   применяем ТОЛЬКО в цепочке — у потока смены источника нет, реатач дёргал звук (и через
+   цикл stall→nudge→окно заново повторялся); (2) загрузка дня ждёт паузы в прослушивании —
+   сеть и запись кэша не конкурируют с воспроизведением; (3) счётчик сбоев (waiting/stalled/
+   nudge/реатач) выводится в экране слушания — снимаем показания с устройства. */
+
 /* ---------- Константы ---------- */
 const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
 const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
@@ -1853,6 +1860,7 @@ function mediaState(state) {
 function mediaNudge(el) {
   if (!el || el.paused || el.ended) return;
   const t = el.currentTime || 0;
+  audioDiag.nudge++; audioDiag.last = Date.now(); // v12.9.22: диагностика
   try {
     el.pause();
     if (el.currentSrc.startsWith("blob:")) {
@@ -1901,18 +1909,30 @@ setInterval(() => {
   if (streamActive && blockStream) syncBlockMeta();
 }, 4000);
 /* v12.9.21: ежесекундное обновление статуса играющего трека (полоса/время), пока поток играет */
-setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); }, 1000);
-/* v12.9.19: при погашенном экране переподключаем вывод (пауза → пуск) только в рискованном окне
-   после смены источника (60 c) и в цепочке без потока; дальше единый поток не дёргаем —
-   периодическое переподключение слышно как лёгкое «заедание» */
+setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); audioDiagUpdate(); }, 1000);
+/* v12.9.22: диагностика фоновых сбоев звука. Счётчики: ожиданий (waiting/stalled — кончился буфер)
+   и вмешательств (nudge по заморозке времени). Показывается в экране слушания — пользователь
+   снимает показания после заблокированного экрана. */
+let audioDiag = { waits: 0, nudge: 0, reattach: 0, last: 0 };
+function audioDiagUpdate() {
+  const d = document.getElementById("listen-diag");
+  if (!d) return;
+  const ago = audioDiag.last ? Math.round((Date.now() - audioDiag.last) / 1000) : 0;
+  d.textContent = "Сбои звука: ожиданий " + audioDiag.waits + " · вмешательств " + (audioDiag.nudge + audioDiag.reattach) + (ago ? " · последнее " + ago + " с назад" : "");
+}
+/* v12.9.19→22: при погашенном экране переподключаем вывод (пауза → пуск) ТОЛЬКО в цепочке:
+   у неё смена источника на границе треков — там вывод может отвалиться. У единого потока
+   источника в фоне нет — реатач там только дёргал звук (слышимое «заикание» каждые ~20 c,
+   а через цикл stall → nudge → окно заново — чаще). */
 let lastSourceAt = 0; // момент последнего старта источника (обновляется в setMediaSession)
 setInterval(() => {
   if (!document.hidden) return;
   const el = mediaEl;
   if (!el || el.paused || el.ended) return;
-  if (streamActive && Date.now() - lastSourceAt > 60000) return;
+  if (streamActive) return; // v12.9.22: поток не трогаем — вывод у него не отваливается, а пауза/пуск слышны
   try {
     el.pause();
+    audioDiag.reattach++; audioDiag.last = Date.now(); // v12.9.22: диагностика
     const p = el.play();
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* не смогли */ }
@@ -1937,6 +1957,8 @@ async function downloadDayAudio() {
     const label = document.getElementById("dl-label");
     let done = 0;
     for (const u of uniq) {
+      // v12.9.22: не качаем прямо во время прослушивания — сеть и запись кэша могут рвать звук в фоне; ждём паузы
+      while (mediaEl && !mediaEl.paused && !mediaEl.ended) await new Promise((r) => setTimeout(r, 2000));
       try { await fetch(u); } catch (e) { /* пропускаем недоступные */ }
       done++;
       if (label) label.textContent = "Скачано " + done + "/" + uniq.length + "…";
@@ -2226,6 +2248,7 @@ function showListenStep(i) {
     }
   }
   html += '<button class="go accent next-btn">На главный экран</button>';
+  html += '<div class="listen-diag" id="listen-diag">Сбои звука: ожиданий 0 · вмешательств 0</div>';
   html += '</div><div class="aud-note">Аудио хранится в приложении; прослушанное остаётся в кэше и работает офлайн.</div>';
   c.innerHTML = html;
   // заголовок слушания: одна строка, автоподгон размера (v12.9.10)
@@ -2256,6 +2279,20 @@ function showListenStep(i) {
     if (au.hasAttribute("data-alt")) au.addEventListener("error", () => {
       if ((au.getAttribute("src") || "").startsWith("blob:")) return; // v12.9.17: blob не имеет alt-fallback
       if (au.getAttribute("src") !== au.getAttribute("data-alt")) { au.setAttribute("src", au.getAttribute("data-alt")); au.load(); }
+    });
+    // v12.9.22: диагностика — ждём (буфер кончился) и stalled (прерывистая подача);
+    // старт источника и конец данных — не считаем сбоем
+    au.addEventListener("waiting", () => {
+      if (au.paused || au.ended) return;
+      if (Date.now() - lastSourceAt < 2000) return;
+      if (au.duration && au.duration - au.currentTime < 0.5) return;
+      audioDiag.waits++; audioDiag.last = Date.now();
+    });
+    au.addEventListener("stalled", () => {
+      if (au.paused || au.ended) return;
+      if (Date.now() - lastSourceAt < 2000) return;
+      if (au.duration && au.duration - au.currentTime < 0.5) return;
+      audioDiag.waits++; audioDiag.last = Date.now();
     });
   });
   c.querySelectorAll(".aud-block").forEach((bEl) => {
