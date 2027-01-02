@@ -20,6 +20,15 @@
    play() — иначе реатач сам продлевал окно и дёргал звук каждые 20 c (периодическая заминка).
    nudge для blob-источника — пауза+пуск без load(): без перечитывания 12+ МБ */
 
+/* v12.9.21 (02.01.2027): визуальный статус единого потока. Пользователь видит «слепленный»
+   плеер первого трека (его src = весь блок), а что играет — не видно. Теперь: у треков блока
+   при активном потоке убираются нативные плееры, вместо них — статус-строка текущего трека
+   (▸ время/длительность + полоса прогресса), играющий трек подсвечивается; при выходе из
+   потока (ручной тап, blockJump, конец блока) нативные плееры возвращаются. Обновление —
+   раз в секунду, только пока поток играет.
+   Плюс разгрузка на случай сетевого заедания: автозагрузка дня не запускается во время
+   потока, файлы качаются с паузой 400 мс между треками. */
+
 /* ---------- Константы ---------- */
 const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
 const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
@@ -1891,6 +1900,8 @@ setInterval(() => {
   mediaWatch = now;
   if (streamActive && blockStream) syncBlockMeta();
 }, 4000);
+/* v12.9.21: ежесекундное обновление статуса играющего трека (полоса/время), пока поток играет */
+setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); }, 1000);
 /* v12.9.19: при погашенном экране переподключаем вывод (пауза → пуск) только в рискованном окне
    после смены источника (60 c) и в цепочке без потока; дальше единый поток не дёргаем —
    периодическое переподключение слышно как лёгкое «заедание» */
@@ -1929,12 +1940,14 @@ async function downloadDayAudio() {
       try { await fetch(u); } catch (e) { /* пропускаем недоступные */ }
       done++;
       if (label) label.textContent = "Скачано " + done + "/" + uniq.length + "…";
+      await new Promise((r) => setTimeout(r, 400)); // v12.9.21: не «выжигаем» сеть подряд — меньше нагрузки при играющем аудио
     }
     try { localStorage.setItem(LS_AUDIO_DAY, JSON.stringify({ date: moscowDateStr(), kathisma: listenKath })); } catch (e) {}
     if (label) label.textContent = dlState();
   } finally { dayDlRunning = false; }
 }
 function maybeAutoDownload() {
+  if (streamActive) return; // v12.9.21: не гонять загрузку прямо во время потока блока
   try {
     const d = JSON.parse(localStorage.getItem(LS_AUDIO_DAY) || "null");
     if (d && d.date === moscowDateStr() && String(d.kathisma) === String(listenKath)) return;
@@ -2069,12 +2082,39 @@ async function buildBlockStream(list) {
   const big = new Blob(outParts, { type: "audio/mpeg" });
   return { url: URL.createObjectURL(big), bounds: bounds, titles: list.map((el) => mediaTitle(el)) };
 }
+function fmtMS(s) {
+  s = Math.max(0, Math.round(s));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+/* v12.9.21: визуальный статус потока — у треков блока убираем нативные плееры (иначе видно
+   «слепленный» плеер первого трека на весь блок), показываем статус играющего трека */
+function blockUIDisable(list) {
+  list.forEach((a) => { try { a.controls = false; } catch (e) {} });
+  const bEl = list[0] ? list[0].closest(".aud-block") : null;
+  if (bEl) { bEl.classList.add("streaming"); bEl.querySelectorAll(".aud-item").forEach((it) => it.classList.remove("cur")); }
+}
+function blockUIRestore(list) {
+  list.forEach((a) => {
+    if (blockStream && blockStream.el === a) return; // src потока остаётся — резюм кнопкой блока; нативный плеер с «слепленной» длительностью не показываем
+    try { a.controls = true; } catch (e) {}
+  });
+  const bEl = list[0] ? list[0].closest(".aud-block") : null;
+  if (bEl) {
+    bEl.classList.remove("streaming");
+    bEl.querySelectorAll(".aud-item").forEach((it) => {
+      it.classList.remove("cur");
+      const bar = it.querySelector(".aud-cur-bar i"); if (bar) bar.style.width = "0%";
+      const tt = it.querySelector(".aud-cur-t"); if (tt) tt.textContent = "";
+    });
+  }
+}
 function applyBlockStream(list, st) {
   if (streamActive || mediaQi !== 0) return; // уже ушли с первого трека — обычная цепочка
   const el = list[0];
   if (!el || !el.isConnected) return;
   streamActive = true;
   blockStream = { el: el, list: list, url: st.url, bounds: st.bounds, titles: st.titles, metaIdx: -1 };
+  blockUIDisable(list); // v12.9.21: нативные плееры треков блока уступают место статусу потока
   const t = el.currentTime || 0;
   const wasPlaying = !el.paused;
   try {
@@ -2100,6 +2140,30 @@ function syncBlockMeta() {
         navigator.mediaSession.playbackState = "playing";
       } catch (e) { /* без сессии */ }
     }
+    // v12.9.21: подсветить трек, который играет именно сейчас
+    if (blockStream.el.isConnected) {
+      const bEl = blockStream.el.closest(".aud-block");
+      if (bEl) bEl.querySelectorAll(".aud-item").forEach((it, i) => {
+        if (it.classList.contains("cur") !== (i === idx)) it.classList.toggle("cur", i === idx);
+      });
+    }
+  }
+  // v12.9.21: полоса прогресса и время текущего трека (дёшево, вызывается раз в секунду)
+  if (blockStream.el.isConnected) {
+    const bEl = blockStream.el.closest(".aud-block");
+    if (bEl) {
+      const b = blockStream.bounds;
+      const end = idx + 1 < b.length ? b[idx + 1] : (blockStream.el.duration || b[b.length - 1]);
+      const dur = end - b[idx];
+      const it = bEl.querySelectorAll(".aud-item")[idx];
+      if (it && dur > 0) {
+        const pos = Math.min(Math.max(t - b[idx], 0), dur);
+        const bar = it.querySelector(".aud-cur-bar i");
+        if (bar) bar.style.width = Math.round(100 * pos / dur) + "%";
+        const tt = it.querySelector(".aud-cur-t");
+        if (tt) tt.textContent = "▸ " + fmtMS(pos) + " / " + fmtMS(dur);
+      }
+    }
   }
 }
 function blockJump(dir) {
@@ -2112,6 +2176,7 @@ function blockJump(dir) {
   const k = dir > 0 ? idx + 1 : (t - blockStream.bounds[idx] > 3 ? idx : idx - 1);
   if (k < 0 || k >= blockStream.list.length) return false;
   streamActive = false;
+  blockUIRestore(blockStream.list); // v12.9.21: ручной переход — возвращаем нативные плееры треков
   blockStream.list.forEach((a) => a.pause());
   mediaQi = k;
   mediaChain.play(k);
@@ -2148,7 +2213,9 @@ function showListenStep(i) {
     else if (it.b) {
       html += '<div class="aud-block"><div class="aud-block-t">' + esc(it.b.title) + '</div><button class="go gold listen-play">▶ Прослушать блок</button>';
       for (const au of it.b.auds) {
-        html += '<div class="aud-item"><div class="aud-t">' + esc(au[1]) + '</div><audio controls preload="none" src="' + esc(au[0]) + '"' +
+        html += '<div class="aud-item"><div class="aud-t">' + esc(au[1]) + '</div>' +
+          '<div class="aud-cur"><span class="aud-cur-t"></span><div class="aud-cur-bar"><i></i></div></div>' +
+          '<audio controls preload="none" src="' + esc(au[0]) + '"' +
           (au[2] ? ' data-alt="' + esc(au[2].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"' : ' data-alt="' + esc(au[0].replace(/^audio\/wp-content\/uploads\/psalms\//, AUD_FALLBACK)) + '"') + '></audio></div>';
       }
       html += "</div>";
@@ -2176,7 +2243,7 @@ function showListenStep(i) {
   allA.forEach((au) => {
     au.addEventListener("play", () => {
       allA.forEach((b) => { if (b !== au) b.pause(); });
-      if (streamActive && blockStream && blockStream.el !== au) streamActive = false; // v12.9.18: ручной трек — выходим из потока
+      if (streamActive && blockStream && blockStream.el !== au) { streamActive = false; blockUIRestore(blockStream.list); } // v12.9.18: ручной трек — выходим из потока
       if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
       setMediaSession(au);
       // v12.9.19: пока блок строит/держит единый поток — играющему треку src не подменяем
@@ -2223,6 +2290,7 @@ function showListenStep(i) {
       if (blockStream && blockStream.list === list) {
         const el = blockStream.el;
         streamActive = true;
+        blockUIDisable(list); // v12.9.21: возобновили поток — снова статус вместо плееров
         if (!el.paused && !el.ended) { el.pause(); mediaState("paused"); return; }
         if (el.ended) { try { el.currentTime = 0; } catch (e) {} }
         mediaState("playing");
@@ -2232,6 +2300,7 @@ function showListenStep(i) {
       }
       list.forEach((a) => a.pause());
       qi = 0; streamActive = false; blockStream = null;
+      blockUIRestore(list); // v12.9.21: чистим статус прошлого запуска
       qPlay(0);
       blockBuildPending = list;
       buildBlockStream(list).then((st) => {
@@ -2246,7 +2315,7 @@ function showListenStep(i) {
       });
       a.addEventListener("ended", () => {
         // v12.9.18: единый поток дошёл до конца блока — стоп; в блоке смены источника нет
-        if (streamActive && blockStream && blockStream.el === a) { qi = -1; streamActive = false; mediaState("paused"); return; }
+        if (streamActive && blockStream && blockStream.el === a) { qi = -1; streamActive = false; mediaState("paused"); blockUIRestore(blockStream.list); return; }
         if (streamActive) return;
         if (qi >= 0 && idx === qi) {
           qi = idx + 1;

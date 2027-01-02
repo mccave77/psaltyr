@@ -271,3 +271,14 @@ body.flow-view #content { height: auto; overflow: visible; padding-bottom: 24px;
 .aud-item .aud-t { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .aud-item audio { display: block; width: 100%; height: 32px; }
 .listen-play { margin: 2px 0 6px; }
+
+/* v12.9.21: статус играющего трека в едином потоке блока */
+.aud-item .aud-cur { display: none; margin: 1px 0 3px; }
+.aud-item.cur { border-color: var(--gold); }
+.aud-item.cur .aud-t { color: var(--gold); }
+.aud-item.cur .aud-cur { display: block; }
+.aud-item.cur .aud-cur-t { font-size: 13px; color: #45423c; display: block; margin-bottom: 2px; }
+.aud-item.cur .aud-cur-bar { height: 3px; background: #e8e0d0; border-radius: 2px; overflow: hidden; }
+.aud-item.cur .aud-cur-bar i { display: block; height: 100%; width: 0; background: var(--gold); border-radius: 2px; }
+.aud-item.cur audio { display: none; }
+.aud-block.streaming .aud-item audio { display: none; }
