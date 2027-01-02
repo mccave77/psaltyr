@@ -36,6 +36,12 @@ v12.9.20 (02.01.2027): устройство — play() ещё в полёте, �
 окно риска 60 c отсчитывается от реального старта источника (qPlay/подмены/nudge),
 а не от каждого play() — иначе реатач сам продлевал окно и дёргал звук каждые 20 c.
 nudge для blob — пауза+пуск без load() (без перечитывания 12+ МБ).
+v12.9.21 (02.01.2027): визуальный статус единого потока: при активном потоке нативные плееры
+треков блока скрываются (класс .streaming у .aud-block), играющий трек подсвечивается (.cur),
+у него статус-строка «▸ м:сс / м:сс» и полоса прогресса (syncBlockMeta + тик 1 c). При выходе
+из потока (ручной тап, blockJump, конец блока, перезапуск блока) — blockUIRestore возвращает
+плееры треков и чистит статус; у элемента потока нативный плеер с «слепленной» длительностью
+не возвращается (резюм блока — кнопкой блока).
 """
 import ast
 import json
@@ -476,6 +482,10 @@ check("app.js: скролл-листенер не помечает прочит�
 check("app.js: резюме «Продолжить со страницы» не зависит от отметки прочитано (v12.9.14.2)",
       'prs.page < prs.total - 1) ? prs.page : null;' in app and '&& !doneState("daily")) ? prs.page : null;' not in app)
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
+check("style.css: статус играющего трека в потоке (v12.9.21)",
+      ".aud-item.cur .aud-cur { display: block; }" in css and
+      ".aud-block.streaming .aud-item audio { display: none; }" in css and
+      ".aud-item.cur .aud-cur-bar i {" in css)
 check("app.js: MediaSession для фонового воспроизведения (v12.9.15)",
       '"mediaSession" in navigator' in app and 'new MediaMetadata' in app and 'setActionHandler("nexttrack"' in app and 'setActionHandler("pause"' in app)
 check("app.js: предзагрузка очереди целиком в память (blob) (v12.9.17)",
@@ -494,6 +504,27 @@ check("app.js: окно риска реатача — от реального с
 check("app.js: nudge для blob без load() — пауза+пуск (v12.9.20)",
       'el.currentSrc.startsWith("blob:")) {' in app and
       '// v12.9.20: у blob-источника позиция и данные уже в памяти' in app)
+check("app.js: в разметке блока есть статус-строка трека (v12.9.21)",
+      '<div class="aud-cur"><span class="aud-cur-t"></span><div class="aud-cur-bar"><i></i></div></div>' in app)
+check("app.js: поток скрывает нативные плееры треков и возвращает их после (v12.9.21)",
+      'bEl.classList.add("streaming")' in app and 'bEl.classList.remove("streaming")' in app and
+      'blockUIDisable(list); // v12.9.21' in app and 'function blockUIRestore' in app)
+check("app.js: подсветка и прогресс играющего трека в потоке (v12.9.21)",
+      'it.classList.toggle("cur", i === idx)' in app and
+      'bar.style.width = Math.round(100 * pos / dur) + "%"' in app and
+      'function fmtMS' in app and
+      'setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); }, 1000);' in app)
+check("app.js: выход из потока возвращает плееры (v12.9.21)",
+      app.count('blockUIRestore(') >= 4 and
+      'blockUIRestore(blockStream.list); return; }' in app and
+      'blockUIRestore(blockStream.list); } // v12.9.18' in app and
+      'blockUIRestore(blockStream.list); // v12.9.21' in app and
+      'blockUIRestore(list); // v12.9.21' in app)
+check("app.js: возобновление потока кнопкой блока возвращает статус (v12.9.21)",
+      'blockUIDisable(list); // v12.9.21: возобновили поток' in app)
+check("app.js: автозагрузка дня не во время потока и с паузой между файлами (v12.9.21)",
+      'if (streamActive) return; // v12.9.21: не гонять загрузку прямо во время потока блока' in app and
+      'await new Promise((r) => setTimeout(r, 400)); // v12.9.21' in app)
 check("app.js: сторож требует две подряд заминки (v12.9.19)",
       'if (mediaStall >= 1) mediaNudge(el);' in app and 'let mediaStall = 0;' in app and
       'else mediaStall = 0;' in app)
