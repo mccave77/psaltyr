@@ -11,6 +11,9 @@ v12.9.14.1 (01.01.2027): имена слушания листаются коло
 скролл-листенер не помечает «прочитано» в постраничном режиме (иначе ломалось «Продолжить со страницы»).
 v12.9.14.2 (01.01.2027): резюме «Продолжить со страницы» больше не зависит от отметки «прочитано» —
 ложная дневная отметка из старой версии держала резюме выключенным весь день.
+v12.9.15 (02.01.2027): фоновое воспроизведение при блокировке экрана — MediaSession,
+предзагрузка следующего трека очереди, повторы play(), сторож замершего вывода,
+автоперезапуск при возврате на экран.
 """
 import ast
 import json
@@ -451,6 +454,16 @@ check("app.js: скролл-листенер не помечает прочит�
 check("app.js: резюме «Продолжить со страницы» не зависит от отметки прочитано (v12.9.14.2)",
       'prs.page < prs.total - 1) ? prs.page : null;' in app and '&& !doneState("daily")) ? prs.page : null;' not in app)
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
+check("app.js: MediaSession для фонового воспроизведения (v12.9.15)",
+      '"mediaSession" in navigator' in app and 'new MediaMetadata' in app and 'setActionHandler("nexttrack"' in app and 'setActionHandler("pause"' in app)
+check("app.js: предзагрузка следующего трека очереди (v12.9.15)",
+      'setAttribute("preload", "auto")' in app and 'qPreload' in app)
+check("app.js: повтор play() при отказе (v12.9.15)",
+      'p.catch(() => {' in app and 'setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);' in app)
+check("app.js: сторож замершего вывода (v12.9.15)",
+      'el.currentTime === mediaWatch' in app and 'function mediaNudge' in app)
+check("app.js: автоперезапуск вывода при возврате на экран (v12.9.15)",
+      'document.addEventListener("visibilitychange"' in app and 'if (!document.hidden) mediaNudge(mediaEl);' in app)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
 check("app.js: кнопка «Слушать» рядом с «Читать»", idm > 0 and abs(idm - idread) < 200, str((idm, idread)))
