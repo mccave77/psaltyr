@@ -6,6 +6,12 @@
    смена источника теряет вывод звука), сторож ловит и «застывшее время», при погашенном экране
    каждые 20 c переподключается вывод (пауза→пуск), метаданные MediaSession — по времени на границах */
 
+/* v12.9.19 (02.01.2027): старт блока без подмены источника у играющего трека (исчез слышимый
+   повтор начала 1–2 c); восстановление позиции при подмене — тройная страховка
+   (loadedmetadata + canplay + отложенная проверка); реатач вывода в фоне — только первые 60 c
+   после смены источника и в цепочке без потока (периодический реатач единого потока слышен
+   как заминка); сторож требует две подряд заминки (8 c), однократная буферная не глушит звук */
+
 /* ---------- Константы ---------- */
 const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
 const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
@@ -1811,6 +1817,7 @@ function mediaTitle(el) {
 }
 function setMediaSession(el) {
   mediaEl = el;
+  lastSourceAt = Date.now(); // v12.9.19: окно риска после смены источника — для реатача
   if (!("mediaSession" in navigator)) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -1853,21 +1860,28 @@ if ("mediaSession" in navigator) {
 /* сторож: трек «играет», но время стоит — тихий сбой вывода или stall без данных;
    перезапускаем без условия по readyState: в фоне сеть тормозится и буфер кончается.
    v12.9.18: при едином потоке блока заодно переключаем титул MediaSession по времени */
+/* сторож: трек «играет», но время стоит два тика подряд (8 c) — сбой вывода или stall;
+   перезапускаем с сохранением позиции. Однократная заминка буфера не дёргает звук.
+   v12.9.18: при едином потоке блока заодно переключаем титул MediaSession по времени */
+let mediaStall = 0;
 setInterval(() => {
   const el = mediaEl;
-  if (!el || el.paused || el.ended) { mediaWatch = -1; return; }
+  if (!el || el.paused || el.ended) { mediaWatch = -1; mediaStall = 0; return; }
   const now = el.currentTime || 0;
-  if (mediaWatch >= 0 && now === mediaWatch) mediaNudge(el);
+  if (mediaWatch >= 0 && now === mediaWatch) { if (mediaStall >= 1) mediaNudge(el); mediaStall++; }
+  else mediaStall = 0;
   mediaWatch = now;
   if (streamActive && blockStream) syncBlockMeta();
 }, 4000);
-/* v12.9.18: при погашенном экране каждые 20 c переподключаем вывод (пауза → пуск) —
-   эквивалент ручной паузы/пуска, который у пользователя восстанавливает звук.
-   На переднем плане не трогаем. */
+/* v12.9.19: при погашенном экране переподключаем вывод (пауза → пуск) только в рискованном окне
+   после смены источника (60 c) и в цепочке без потока; дальше единый поток не дёргаем —
+   периодическое переподключение слышно как лёгкое «заедание» */
+let lastSourceAt = 0; // момент последнего старта источника (обновляется в setMediaSession)
 setInterval(() => {
   if (!document.hidden) return;
   const el = mediaEl;
   if (!el || el.paused || el.ended) return;
+  if (streamActive && Date.now() - lastSourceAt > 60000) return;
   try {
     el.pause();
     const p = el.play();
@@ -1931,6 +1945,14 @@ async function mediaBlob(el) {
   }).catch(() => { el.__blobP = null; return null; });
   return el.__blobP;
 }
+/* v12.9.19: восстановление позиции при подмене источника — тройная страховка
+   (loadedmetadata + canplay + отложенная проверка): на Android Chrome позиция иногда сбрасывается */
+function resumeAt(el, t, wasPlaying) {
+  const fix = () => { try { if (t > 0.3 && el.currentTime < Math.max(0.05, t - 0.05)) el.currentTime = t; } catch (e) {} };
+  el.addEventListener("loadedmetadata", () => { fix(); if (wasPlaying) { const p = el.play(); if (p && p.catch) p.catch(() => {}); } }, { once: true });
+  el.addEventListener("canplay", fix, { once: true });
+  setTimeout(() => { try { if (wasPlaying && el.paused && !el.ended) { fix(); const p = el.play(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} }, 400);
+}
 function mediaApplyBlob(el, url) {
   if (!url || el.ended || el.currentSrc.startsWith("blob:")) return;
   const t = el.currentTime || 0;
@@ -1938,16 +1960,14 @@ function mediaApplyBlob(el, url) {
   try {
     if (wasPlaying) el.pause();
     el.src = url;
-    el.addEventListener("loadedmetadata", () => {
-      try { el.currentTime = t; } catch (e) {}
-      if (wasPlaying) { const p = el.play(); if (p && p.catch) p.catch(() => {}); }
-    }, { once: true });
+    resumeAt(el, t, wasPlaying);
     el.load();
   } catch (e) { /* остаёмся на исходном src */ }
 }
-function mediaPreloadBlob(el) {
+function mediaPreloadBlob(el, apply) {
   mediaBlob(el).then((url) => {
     if (!url) return;
+    if (apply === false) return; // v12.9.19: играющему треку src не подменяем — единый поток подменит один раз
     if (el.ended || el.currentSrc.startsWith("blob:")) return;
     mediaApplyBlob(el, url);
   });
@@ -2035,21 +2055,18 @@ function applyBlockStream(list, st) {
   const el = list[0];
   if (!el || !el.isConnected) return;
   streamActive = true;
-  blockStream = { el: el, list: list, url: st.url, bounds: st.bounds,
-                  titles: st.titles, sizes: st.sizes, metaIdx: -1 };
+  blockStream = { el: el, list: list, url: st.url, bounds: st.bounds, titles: st.titles, metaIdx: -1 };
   const t = el.currentTime || 0;
   const wasPlaying = !el.paused;
   try {
     if (wasPlaying) el.pause();
     if (el.dataset.blobUrl) { URL.revokeObjectURL(el.dataset.blobUrl); delete el.dataset.blobUrl; el.__blobB = null; }
     el.src = st.url;
-    el.addEventListener("loadedmetadata", () => {
-      try { el.currentTime = t; } catch (e) {}
-      if (wasPlaying) { const p = el.play(); if (p && p.catch) p.catch(() => {}); }
-    }, { once: true });
+    resumeAt(el, t, wasPlaying);
     el.load();
   } catch (e) { streamActive = false; blockStream = null; }
 }
+let blockBuildPending = null; // v12.9.19: идёт сборка единого потока — играющему треку src не подменяем
 function syncBlockMeta() {
   if (!blockStream || !blockStream.bounds.length) return;
   const t = blockStream.el.currentTime || 0;
@@ -2142,7 +2159,11 @@ function showListenStep(i) {
       if (streamActive && blockStream && blockStream.el !== au) streamActive = false; // v12.9.18: ручной трек — выходим из потока
       if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
       setMediaSession(au);
-      mediaPreloadBlob(au); // v12.9.17: одиночный трек — тоже целиком в память
+      // v12.9.19: пока блок строит/держит единый поток — играющему треку src не подменяем
+      // (иначе слышен повтор начала); после конца потока или ручного тапа — как раньше
+      if (!au.closest(".aud-block") || (!blockBuildPending && !streamActive)) {
+        mediaPreloadBlob(au); // v12.9.17: одиночный трек — тоже целиком в память
+      }
       maybeAutoDownload(); // v12.9.16: первое нажатие запуска — докачать аудио дня в фоне
     });
     if (au.hasAttribute("data-alt")) au.addEventListener("error", () => {
@@ -2162,8 +2183,9 @@ function showListenStep(i) {
       if (!el) return;
       mediaChain = { list: list, play: qPlay };
       mediaQi = idx;
-      // v12.9.17: текущий и весь остаток очереди — в память (blob), фон без сети
-      for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j]);
+      // v12.9.19: играющему треку src не подменяем (иначе слышен повтор начала) —
+      // остальные треки грузим в память для потока; поток подменит источник один раз
+      for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j], j !== idx);
       const p = el.play();
       if (p && p.catch) p.catch(() => {
         setTimeout(() => { try { el.play(); } catch (e) {} }, 400);
@@ -2185,7 +2207,11 @@ function showListenStep(i) {
       list.forEach((a) => a.pause());
       qi = 0; streamActive = false; blockStream = null;
       qPlay(0);
-      buildBlockStream(list).then((st) => { if (st) applyBlockStream(list, st); });
+      blockBuildPending = list;
+      buildBlockStream(list).then((st) => {
+        if (st) applyBlockStream(list, st);
+        else if (list[0]) mediaBlob(list[0]).then((u) => { if (u) mediaApplyBlob(list[0], u); }); // v12.9.19: поток не вышел — хотя бы трек в память
+      }).finally(() => { blockBuildPending = null; });
     });
     list.forEach((a, idx) => {
       a.addEventListener("play", () => {
