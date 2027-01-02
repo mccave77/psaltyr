@@ -24,6 +24,11 @@ v12.9.18 (02.01.2027): блок слушания — один непрерывн
 без условия readyState; при погашенном экране каждые 20 c переподключается вывод
 (пауза→пуск — эквивалент ручной паузы/пуска); метаданные MediaSession переключаются
 по времени на границах треков блока, next/prev в сессии — перематывают на границы.
+v12.9.19 (02.01.2027): старт блока без подмены источника у играющего трека (исчез слышимый
+повтор начала 1–2 c); восстановление позиции при подмене — тройной страховкой
+(loadedmetadata + canplay + отложенная проверка); реатач вывода в фоне — только первые 60 c
+после смены источника и в цепочке без потока (периодический реатач единого потока слышен
+как заминка); сторож требует две подряд заминки (8 c), однократная буферная не дёргает звук.
 """
 import ast
 import json
@@ -468,12 +473,26 @@ check("app.js: MediaSession для фонового воспроизведени
       '"mediaSession" in navigator' in app and 'new MediaMetadata' in app and 'setActionHandler("nexttrack"' in app and 'setActionHandler("pause"' in app)
 check("app.js: предзагрузка очереди целиком в память (blob) (v12.9.17)",
       'function mediaBlob' in app and 'URL.createObjectURL' in app and 'function mediaApplyBlob' in app and
-      'for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j]);' in app and
+      'for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j], j !== idx);' in app and
       '.startsWith("blob:")) return; // v12.9.17: blob не имеет alt-fallback' in app)
 check("app.js: повтор play() при отказе (v12.9.15)",
       'p.catch(() => {' in app and 'setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);' in app)
-check("app.js: сторож замершего вывода (v12.9.15)",
-      'now === mediaWatch) mediaNudge(el)' in app and 'function mediaNudge' in app)
+check("app.js: сторож требует две подряд заминки (v12.9.19)",
+      'if (mediaStall >= 1) mediaNudge(el);' in app and 'let mediaStall = 0;' in app and
+      'else mediaStall = 0;' in app)
+check("app.js: старт блока без подмены источника у играющего трека (v12.9.19)",
+      'mediaPreloadBlob(list[j], j !== idx)' in app and 'if (apply === false) return;' in app)
+check("app.js: восстановление позиции тройной страховкой (v12.9.19)",
+      'function resumeAt' in app and 'el.addEventListener("canplay", fix, { once: true });' in app and
+      '}, 400);' in app)
+check("app.js: реатач вывода — только окно риска 60 c (v12.9.19)",
+      'Date.now() - lastSourceAt > 60000' in app and 'lastSourceAt = Date.now();' in app)
+check("app.js: сбой потока — трек в память как fallback (v12.9.19)",
+      'mediaBlob(list[0]).then((u) => { if (u) mediaApplyBlob(list[0], u); })' in app)
+check("app.js: play-обработчик не подменяет src играющему треку блока (v12.9.19)",
+      'if (!au.closest(".aud-block") || (!blockBuildPending && !streamActive)) {' in app and
+      'let blockBuildPending = null;' in app and
+      '.finally(() => { blockBuildPending = null; });' in app)
 check("app.js: автоперезапуск вывода при возврате на экран (v12.9.15)",
       'document.addEventListener("visibilitychange"' in app and 'if (!document.hidden) mediaNudge(mediaEl);' in app)
 check("app.js: автоскачивание аудио дня при первом запуске (v12.9.16)",
@@ -486,7 +505,7 @@ check("app.js: блок — единый непрерывный поток из 
       'if (streamActive && blockStream && blockStream.el === a)' in app and
       'bs.some((x) => !x)) return null;' in app)
 check("app.js: сторож ловит застывшее время без readyState + переподключение вывода в фоне (v12.9.18)",
-      'if (mediaWatch >= 0 && now === mediaWatch) mediaNudge(el);' in app and
+      'if (mediaWatch >= 0 && now === mediaWatch) {' in app and
       '}, 20000);' in app and 'if (!document.hidden) return;' in app)
 check("app.js: метаданные единого потока по границам треков (v12.9.18)",
       'function syncBlockMeta' in app and 'blockStream.bounds[idx + 1]' in app and
