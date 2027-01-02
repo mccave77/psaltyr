@@ -14,6 +14,8 @@ v12.9.14.2 (01.01.2027): резюме «Продолжить со страниц
 v12.9.15 (02.01.2027): фоновое воспроизведение при блокировке экрана — MediaSession,
 предзагрузка следующего трека очереди, повторы play(), сторож замершего вывода,
 автоперезапуск при возврате на экран.
+v12.9.16 (02.01.2027): первое нажатие запуска аудио автоскачивает все псалмы и молитвы
+tекущего дня в фоне (через service worker в кэш), с прогрессом на строке офлайна.
 """
 import ast
 import json
@@ -464,6 +466,10 @@ check("app.js: сторож замершего вывода (v12.9.15)",
       'el.currentTime === mediaWatch' in app and 'function mediaNudge' in app)
 check("app.js: автоперезапуск вывода при возврате на экран (v12.9.15)",
       'document.addEventListener("visibilitychange"' in app and 'if (!document.hidden) mediaNudge(mediaEl);' in app)
+check("app.js: автоскачивание аудио дня при первом запуске (v12.9.16)",
+      'function maybeAutoDownload' in app and 'function downloadDayAudio' in app and
+      '(listenSteps || []).forEach' in app and
+      app.count('maybeAutoDownload();') >= 1 and 'dayDlRunning = false;' in app)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
 check("app.js: кнопка «Слушать» рядом с «Читать»", idm > 0 and abs(idm - idread) < 200, str((idm, idread)))
