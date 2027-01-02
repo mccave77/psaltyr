@@ -1818,7 +1818,8 @@ function mediaState(state) {
   if (!("mediaSession" in navigator)) return;
   try { navigator.mediaSession.playbackState = state; } catch (e) { /* без сессии */ }
 }
-/* автоперезапуск вывода с сохранением позиции (эквивалент ручной паузы → пуска) */
+/* автоперезапуск вывода с сохранением позиции (эквивалент ручной паузы → пуска).
+   v12.9.17: с blob-источником load() берёт файл из памяти — работает и в фоне. */
 function mediaNudge(el) {
   if (!el || el.paused || el.ended) return;
   const t = el.currentTime || 0;
@@ -1885,12 +1886,60 @@ function maybeAutoDownload() {
   downloadDayAudio();
 }
 
+/* v12.9.17: полный буфер трека (blob). В фоне сеть тормозится: у следующего трека играет
+   только предзагруженные ~5–10 c, дальше stall — вывод отключается («играет без звука»).
+   Решение: трек целиком в память (blob через тот же кэш service worker),
+   воспроизведение без обращения к сети. */
+async function mediaBlob(el) {
+  if (el.dataset.blobUrl) return el.dataset.blobUrl;
+  if (el.__blobP) return el.__blobP; // уже грузится — не дублируем
+  const u = el.getAttribute("src") || "";
+  if (!u || u.startsWith("blob:")) return null;
+  el.__blobP = fetch(u).then((r) => {
+    if (!r.ok) throw new Error("no blob");
+    return r.blob();
+  }).then((b) => {
+    const url = URL.createObjectURL(b);
+    el.dataset.blobUrl = url;
+    el.__blobP = null;
+    return url;
+  }).catch(() => { el.__blobP = null; return null; });
+  return el.__blobP;
+}
+function mediaApplyBlob(el, url) {
+  if (!url || el.ended || el.currentSrc.startsWith("blob:")) return;
+  const t = el.currentTime || 0;
+  const wasPlaying = !el.paused;
+  try {
+    if (wasPlaying) el.pause();
+    el.src = url;
+    el.addEventListener("loadedmetadata", () => {
+      try { el.currentTime = t; } catch (e) {}
+      if (wasPlaying) { const p = el.play(); if (p && p.catch) p.catch(() => {}); }
+    }, { once: true });
+    el.load();
+  } catch (e) { /* остаёмся на исходном src */ }
+}
+function mediaPreloadBlob(el) {
+  mediaBlob(el).then((url) => {
+    if (!url) return;
+    if (el.ended || el.currentSrc.startsWith("blob:")) return;
+    mediaApplyBlob(el, url);
+  });
+}
+
 function showListenStep(i) {
   const steps = listenSteps;
   if (!steps || !steps.length) return;
   viewMode = "listen";
   listenPage = Math.max(0, Math.min(i, steps.length - 1));
   const st = steps[listenPage];
+  // v12.9.17: освобождаем blob у вышедших из DOM и уже не играющих элементов
+  try {
+    document.querySelectorAll("audio[data-blob-url]").forEach((el) => {
+      if (!el.isConnected && el.paused) { URL.revokeObjectURL(el.dataset.blobUrl); delete el.dataset.blobUrl; }
+    });
+  } catch (e) {}
   const c = document.getElementById("content");
   clearColumnStyles(c);
   document.body.classList.remove("menu-view");
@@ -1935,9 +1984,11 @@ function showListenStep(i) {
       allA.forEach((b) => { if (b !== au) b.pause(); });
       if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
       setMediaSession(au);
+      mediaPreloadBlob(au); // v12.9.17: одиночный трек — тоже целиком в память
       maybeAutoDownload(); // v12.9.16: первое нажатие запуска — докачать аудио дня в фоне
     });
     if (au.hasAttribute("data-alt")) au.addEventListener("error", () => {
+      if ((au.getAttribute("src") || "").startsWith("blob:")) return; // v12.9.17: blob не имеет alt-fallback
       if (au.getAttribute("src") !== au.getAttribute("data-alt")) { au.setAttribute("src", au.getAttribute("data-alt")); au.load(); }
     });
   });
@@ -1948,16 +1999,13 @@ function showListenStep(i) {
     let qi = -1;
     // v12.9.15: следующий трек буферизуем заранее — при блокировке экрана сеть тормозится,
     // и незагруженный следующий стартует без звука
-    const qPreload = (idx) => {
-      const nx = list[idx + 1];
-      if (nx && nx.getAttribute("preload") !== "auto") { nx.setAttribute("preload", "auto"); try { nx.load(); } catch (e) {} }
-    };
     const qPlay = (idx) => {
       const el = list[idx];
       if (!el) return;
       mediaChain = { list: list, play: qPlay };
       mediaQi = idx;
-      qPreload(idx);
+      // v12.9.17: текущий и весь остаток очереди — в память (blob), фон без сети
+      for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j]);
       const p = el.play();
       if (p && p.catch) p.catch(() => {
         setTimeout(() => { try { el.play(); } catch (e) {} }, 400);
