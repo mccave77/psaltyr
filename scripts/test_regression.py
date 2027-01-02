@@ -16,6 +16,9 @@ v12.9.15 (02.01.2027): фоновое воспроизведение при бл
 автоперезапуск при возврате на экран.
 v12.9.16 (02.01.2027): первое нажатие запуска аудио автоскачивает все псалмы и молитвы
 tекущего дня в фоне (через service worker в кэш), с прогрессом на строке офлайна.
+v12.9.17 (02.01.2027): треки очереди целиком в памяти (blob) — фоновое воспроизведение
+без обращения к сети, звук не пропадает при блокировке экрана после ~5–10 c.
+Флаг в полёте el.__blobP против дублирования загрузок.
 """
 import ast
 import json
@@ -458,8 +461,10 @@ check("app.js: резюме «Продолжить со страницы» не 
 check("style.css: стили .aud/.btnrow/.aud-t", ".aud {" in css and ".btnrow {" in css and ".aud-t {" in css)
 check("app.js: MediaSession для фонового воспроизведения (v12.9.15)",
       '"mediaSession" in navigator' in app and 'new MediaMetadata' in app and 'setActionHandler("nexttrack"' in app and 'setActionHandler("pause"' in app)
-check("app.js: предзагрузка следующего трека очереди (v12.9.15)",
-      'setAttribute("preload", "auto")' in app and 'qPreload' in app)
+check("app.js: предзагрузка очереди целиком в память (blob) (v12.9.17)",
+      'function mediaBlob' in app and 'URL.createObjectURL' in app and 'function mediaApplyBlob' in app and
+      'for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j]);' in app and
+      '.startsWith("blob:")) return; // v12.9.17: blob не имеет alt-fallback' in app)
 check("app.js: повтор play() при отказе (v12.9.15)",
       'p.catch(() => {' in app and 'setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);' in app)
 check("app.js: сторож замершего вывода (v12.9.15)",
