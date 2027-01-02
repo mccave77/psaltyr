@@ -12,6 +12,14 @@
    после смены источника и в цепочке без потока (периодический реатач единого потока слышен
    как заминка); сторож требует две подряд заминки (8 c), однократная буферная не глушит звук */
 
+/* v12.9.20 (02.01.2027): на устройстве play() ещё в полёте, когда подмена источника ставит
+   паузу — обещание отклоняется (AbortError), старый обработчик через 1,5 c перезагружал
+   источник, и звук играл «заново с начала» (повтор первых 1–2 c). Теперь AbortError
+   игнорируется, ретраи — только если трек так и не играет. Реатач в фоне: окно риска 60 c
+   теперь отсчитывается от РЕАЛЬНОГО старта источника (qPlay/подмены/nudge), а не от каждого
+   play() — иначе реатач сам продлевал окно и дёргал звук каждые 20 c (периодическая заминка).
+   nudge для blob-источника — пауза+пуск без load(): без перечитывания 12+ МБ */
+
 /* ---------- Константы ---------- */
 const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
 const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
@@ -1817,7 +1825,8 @@ function mediaTitle(el) {
 }
 function setMediaSession(el) {
   mediaEl = el;
-  lastSourceAt = Date.now(); // v12.9.19: окно риска после смены источника — для реатача
+  // v12.9.20: lastSourceAt здесь НЕ обновляем — setMediaSession срабатывает на каждый
+  // play (в т.ч. на пуски после реатача), и окно риска 60 c никогда бы не закрылось
   if (!("mediaSession" in navigator)) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -1837,10 +1846,19 @@ function mediaNudge(el) {
   const t = el.currentTime || 0;
   try {
     el.pause();
-    el.load();
-    el.addEventListener("loadedmetadata", () => { try { el.currentTime = t; } catch (e) {} }, { once: true });
-    const p = el.play();
-    if (p && p.catch) p.catch(() => {});
+    if (el.currentSrc.startsWith("blob:")) {
+      // v12.9.20: у blob-источника позиция и данные уже в памяти — хватит пауза+пуск,
+      // load() перечитывал 12+ МБ и давал слышимый провал
+      lastSourceAt = Date.now();
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+    } else {
+      lastSourceAt = Date.now();
+      el.load();
+      el.addEventListener("loadedmetadata", () => { try { el.currentTime = t; } catch (e) {} }, { once: true });
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+    }
   } catch (e) { /* не смогли */ }
 }
 if ("mediaSession" in navigator) {
@@ -1959,6 +1977,7 @@ function mediaApplyBlob(el, url) {
   const wasPlaying = !el.paused;
   try {
     if (wasPlaying) el.pause();
+    lastSourceAt = Date.now(); // v12.9.20: подмена источника — окно риска
     el.src = url;
     resumeAt(el, t, wasPlaying);
     el.load();
@@ -2062,6 +2081,7 @@ function applyBlockStream(list, st) {
     if (wasPlaying) el.pause();
     if (el.dataset.blobUrl) { URL.revokeObjectURL(el.dataset.blobUrl); delete el.dataset.blobUrl; el.__blobB = null; }
     el.src = st.url;
+    lastSourceAt = Date.now(); // v12.9.20: подмена источника — окно риска
     resumeAt(el, t, wasPlaying);
     el.load();
   } catch (e) { streamActive = false; blockStream = null; }
@@ -2187,9 +2207,15 @@ function showListenStep(i) {
       // остальные треки грузим в память для потока; поток подменит источник один раз
       for (let j = idx; j < list.length; j++) mediaPreloadBlob(list[j], j !== idx);
       const p = el.play();
-      if (p && p.catch) p.catch(() => {
-        setTimeout(() => { try { el.play(); } catch (e) {} }, 400);
-        setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);
+      lastSourceAt = Date.now(); // v12.9.20: реальный старт источника — окно риска реатача
+      if (p && p.catch) p.catch((e) => {
+        // v12.9.20: на устройстве подмена источника успевает поставить паузу, пока play()
+        // ещё в полёте — обещание отклоняется (AbortError), и старый обработчик через 1,5 c
+        // делал load() — источник перезагружался и звук «играл заново с начала».
+        // Отклонение из-за нашей же паузы игнорируем; ретраи — только если трек так и не играет.
+        if (e && e.name === "AbortError") return;
+        setTimeout(() => { try { if (!el.paused) return; el.play(); } catch (e2) {} }, 400);
+        setTimeout(() => { try { if (!el.paused) return; const t = el.currentTime || 0; el.load(); resumeAt(el, t, true); el.play(); } catch (e2) {} }, 1500);
       });
     };
     btn.addEventListener("click", () => {
