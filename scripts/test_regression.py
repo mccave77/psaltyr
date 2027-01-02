@@ -42,6 +42,10 @@ v12.9.21 (02.01.2027): визуальный статус единого пото
 из потока (ручной тап, blockJump, конец блока, перезапуск блока) — blockUIRestore возвращает
 плееры треков и чистит статус; у элемента потока нативный плеер с «слепленной» длительностью
 не возвращается (резюм блока — кнопкой блока).
+v12.9.22 (02.01.2027): заикание ТОЛЬКО при погашенном экране раз в 10–15 c. Реатач (пауза→пуск)
+в фоне — только в цепочке; у потока смены источника нет — реатач убран. Загрузка дня ждёт паузы
+в прослушивании. Диагностика: счётчик waiting/stalled/nudge/реатачей и строка «Сбои звука» в
+экране слушания — для снятия показаний с устройства.
 """
 import ast
 import json
@@ -121,7 +125,7 @@ for tok in ("function isFreshStatus", "function showSiteAlert", "function clearS
 print("== 5. Связка app.js ↔ index.html ==")
 html_ids = set(re.findall(r'id="([^"]+)"', html))
 js_ids = set(re.findall(r'getElementById\("([^"]+)"\)', app))
-missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind", "kath-listen", "listen-dl", "dl-label"})  # динамические кнопки меню и site-alert создаются в JS
+missing = sorted(js_ids - html_ids - {"site-alert", "menu-daily", "menu-utro", "menu-vecher", "menu-readings", "menu-prayers", "menu-canonics", "btn-pray-done", "menu-remind", "kath-listen", "listen-dl", "dl-label", "listen-diag"})  # динамические кнопки меню, site-alert и диагностика звука создаются в JS
 check("все getElementById есть в index.html", not missing, str(missing))
 for tid in ("topbar", "exp-controls", "status-bar", "status-text", "content", "date-line", "kathisma-line",
             "page-indicator", "psalm-range-line", "btn-update", "btn-font-plus", "btn-font-minus", "btn-settings",
@@ -513,7 +517,7 @@ check("app.js: подсветка и прогресс играющего тре�
       'it.classList.toggle("cur", i === idx)' in app and
       'bar.style.width = Math.round(100 * pos / dur) + "%"' in app and
       'function fmtMS' in app and
-      'setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); }, 1000);' in app)
+      'setInterval(() => { if (streamActive && blockStream && blockStream.el && !blockStream.el.paused) syncBlockMeta(); audioDiagUpdate(); }, 1000);' in app)
 check("app.js: выход из потока возвращает плееры (v12.9.21)",
       app.count('blockUIRestore(') >= 4 and
       'blockUIRestore(blockStream.list); return; }' in app and
@@ -525,6 +529,18 @@ check("app.js: возобновление потока кнопкой блока
 check("app.js: автозагрузка дня не во время потока и с паузой между файлами (v12.9.21)",
       'if (streamActive) return; // v12.9.21: не гонять загрузку прямо во время потока блока' in app and
       'await new Promise((r) => setTimeout(r, 400)); // v12.9.21' in app)
+check("app.js: реатач в фоне не трогает единый поток (v12.9.22)",
+      'if (streamActive) return; // v12.9.22: поток не трогаем' in app and
+      'audioDiag.reattach++; audioDiag.last = Date.now(); // v12.9.22' in app)
+check("app.js: диагностика сбоев звука waiting/stalled/nudge и строка в слушании (v12.9.22)",
+      'let audioDiag = { waits: 0, nudge: 0, reattach: 0, last: 0 };' in app and
+      app.count('if (Date.now() - lastSourceAt < 2000) return;') >= 2 and
+      'audioDiag.nudge++; audioDiag.last = Date.now(); // v12.9.22' in app and
+      '<div class="listen-diag" id="listen-diag">' in app and
+      'function audioDiagUpdate' in app)
+check("app.js: загрузка дня ждёт паузы в прослушивании (v12.9.22)",
+      'while (mediaEl && !mediaEl.paused && !mediaEl.ended) await new Promise((r) => setTimeout(r, 2000));' in app)
+check("style.css: строка диагностики сбоев звука (v12.9.22)", '.listen-diag {' in css)
 check("app.js: сторож требует две подряд заминки (v12.9.19)",
       'if (mediaStall >= 1) mediaNudge(el);' in app and 'let mediaStall = 0;' in app and
       'else mediaStall = 0;' in app)
@@ -533,8 +549,8 @@ check("app.js: старт блока без подмены источника у
 check("app.js: восстановление позиции тройной страховкой (v12.9.19)",
       'function resumeAt' in app and 'el.addEventListener("canplay", fix, { once: true });' in app and
       '}, 400);' in app)
-check("app.js: реатач вывода — только окно риска 60 c (v12.9.19)",
-      'Date.now() - lastSourceAt > 60000' in app and 'lastSourceAt = Date.now();' in app)
+check("app.js: реатач вывода — только цепочка, поток не трогается (v12.9.19→22)",
+      'if (streamActive) return; // v12.9.22: поток не трогаем' in app and 'lastSourceAt = Date.now();' in app)
 check("app.js: сбой потока — трек в память как fallback (v12.9.19)",
       'mediaBlob(list[0]).then((u) => { if (u) mediaApplyBlob(list[0], u); })' in app)
 check("app.js: play-обработчик не подменяет src играющему треку блока (v12.9.19)",
