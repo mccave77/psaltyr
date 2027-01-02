@@ -2,6 +2,10 @@
 
 /* v12.9.13 (01.01.2027): главный экран — строки с икон-кнопками: книжка «читать» (синяя), стрелка «слушать» (золотая, кафизма) и VK (золотая, утро/вечер); галочка прочтения в меню убрана; прогресс — под блоком кафизмы */
 
+/* v12.9.18 (02.01.2027): блок слушания — один непрерывный поток из объединённого blob (в фоне
+   смена источника теряет вывод звука), сторож ловит и «застывшее время», при погашенном экране
+   каждые 20 c переподключается вывод (пауза→пуск), метаданные MediaSession — по времени на границах */
+
 /* ---------- Константы ---------- */
 const HRAM_MAIN = "https://hram-petr-fevronia.ru/psalms/";
 const HRAM_KATH = "https://hram-petr-fevronia.ru/psalms/kathisma/?kathisma=";
@@ -1799,6 +1803,7 @@ function dlState() {
    (3) повтор play() при отказе; (4) сторож «время стоит при готовом буфере»;
    (5) возврат на экран — автоперезапуск вывода (то, что раньше делали вручную паузой). */
 let mediaEl = null, mediaChain = null, mediaQi = -1, mediaWatch = -1;
+let blockStream = null, streamActive = false; // v12.9.18: блок — единый непрерывный поток из blob
 function mediaTitle(el) {
   const it = el.closest ? el.closest(".aud-item, .aud") : null;
   const t = it ? it.querySelector(".aud-t") : null;
@@ -1836,20 +1841,39 @@ if ("mediaSession" in navigator) {
     navigator.mediaSession.setActionHandler("play", () => { if (mediaEl) mediaEl.play(); });
     navigator.mediaSession.setActionHandler("pause", () => { if (mediaEl) mediaEl.pause(); });
     navigator.mediaSession.setActionHandler("previoustrack", () => {
-      if (mediaChain && mediaQi > 0) { mediaQi -= 1; mediaChain.play(mediaQi); }
+      if (streamActive && blockJump(-1)) return; // v12.9.18: единый поток — к предыдущему треку
+      if (!streamActive && mediaChain && mediaQi > 0) { mediaQi -= 1; mediaChain.play(mediaQi); }
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
-      if (mediaChain && mediaQi + 1 < mediaChain.list.length) { mediaQi += 1; mediaChain.play(mediaQi); }
+      if (streamActive && blockJump(1)) return; // v12.9.18: единый поток — к следующему треку
+      if (!streamActive && mediaChain && mediaQi + 1 < mediaChain.list.length) { mediaQi += 1; mediaChain.play(mediaQi); }
     });
   } catch (e) { /* без обработчиков */ }
 }
-/* сторож: трек «играет», но время стоит при готовом буфере — тихий сбой вывода; перезапускаем */
+/* сторож: трек «играет», но время стоит — тихий сбой вывода или stall без данных;
+   перезапускаем без условия по readyState: в фоне сеть тормозится и буфер кончается.
+   v12.9.18: при едином потоке блока заодно переключаем титул MediaSession по времени */
 setInterval(() => {
   const el = mediaEl;
   if (!el || el.paused || el.ended) { mediaWatch = -1; return; }
-  if (mediaWatch >= 0 && el.currentTime === mediaWatch && el.readyState >= 2) mediaNudge(el);
-  mediaWatch = el.currentTime;
+  const now = el.currentTime || 0;
+  if (mediaWatch >= 0 && now === mediaWatch) mediaNudge(el);
+  mediaWatch = now;
+  if (streamActive && blockStream) syncBlockMeta();
 }, 4000);
+/* v12.9.18: при погашенном экране каждые 20 c переподключаем вывод (пауза → пуск) —
+   эквивалент ручной паузы/пуска, который у пользователя восстанавливает звук.
+   На переднем плане не трогаем. */
+setInterval(() => {
+  if (!document.hidden) return;
+  const el = mediaEl;
+  if (!el || el.paused || el.ended) return;
+  try {
+    el.pause();
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* не смогли */ }
+}, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) mediaNudge(mediaEl); });
 
 /* v12.9.16: автоскачивание аудио дня. Первое нажатие запуска аудио докачивает все
@@ -1901,6 +1925,7 @@ async function mediaBlob(el) {
   }).then((b) => {
     const url = URL.createObjectURL(b);
     el.dataset.blobUrl = url;
+    el.__blobB = b; // v12.9.18: сам blob — для объединённого потока блока
     el.__blobP = null;
     return url;
   }).catch(() => { el.__blobP = null; return null; });
@@ -1928,6 +1953,134 @@ function mediaPreloadBlob(el) {
   });
 }
 
+/* v12.9.18: блок слушания — один непрерывный поток. В фоне Chrome теряет вывод звука
+   при смене источника (трек «играет» без звука до ручной паузы/пуска). Решение: треки блока
+   объединяем в один blob (мимо ID3-заголовков, чтобы декодер не спотыкался) и играем одним
+   элементом — внутри блока смены источника нет вовсе. Титулы MediaSession переключаем
+   по времени на границах треков. Недоступный трек (нет в кэше и в репо) — поток не строим,
+   держим обычную цепочку с alt-fallback. */
+function stripId3(b) {
+  return b.slice(0, 10).arrayBuffer().then((ab) => {
+    const h = new Uint8Array(ab);
+    if (h[0] === 0x49 && h[1] === 0x44 && h[2] === 0x33) { // "ID3"
+      const n = ((h[6] & 127) << 21) | ((h[7] & 127) << 14) | ((h[8] & 127) << 7) | (h[9] & 127);
+      if (n > 0 && 10 + n < b.size) return b.slice(10 + n);
+    }
+  }, () => null).then((x) => x || b);
+}
+/* точная длительность MP3 по кадрам: суммарно кадры × сэмплы / частота (VBR без Xing даёт точный результат) */
+function mp3ScanDur(b) {
+  return b.arrayBuffer().then((ab) => {
+    const v = new Uint8Array(ab);
+    const n = v.length;
+    const BIT = { 3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0],
+                  2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0] };
+    const SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+    let i = 0, frames = 0, sr = 0, spf = 1152;
+    while (i < n - 4) {
+      if (v[i] === 0xFF && (v[i + 1] & 0xE0) === 0xE0) {
+        const ver = (v[i + 1] >> 3) & 3, layer = (v[i + 1] >> 1) & 3;
+        if (layer === 1) {
+          const bri = (v[i + 2] >> 4) & 15, sri = (v[i + 2] >> 2) & 3;
+          const br = (BIT[ver === 3 ? 3 : 2] || [])[bri] || 0;
+          const srl = SR[ver] || [0, 0, 0];
+          const sr0 = sri < 3 ? (srl[sri] || 0) : 0;
+          if (br && sr0) {
+            const pad = (v[i + 2] >> 1) & 1;
+            const fs = Math.floor((ver === 3 ? 144 : 72) * br * 1000 / sr0) + pad;
+            frames++; spf = ver === 3 ? 1152 : 576; sr = sr0;
+            i += fs; continue;
+          }
+        }
+      }
+      i++;
+    }
+    return (frames && sr) ? { frames: frames, sr: sr, spf: spf } : null;
+  }).catch(() => null);
+}
+async function buildBlockStream(list) {
+  const bs = await Promise.all(list.map((el) =>
+    mediaBlob(el).then((u) => (u && el.__blobB) ? el.__blobB : null, () => null)));
+  if (bs.some((x) => !x)) return null; // есть недоступный трек — обычная цепочка
+  const parts = [];
+  for (let i = 0; i < bs.length; i++) parts.push(await stripId3(bs[i]));
+  const meta = [];
+  for (const p of parts) { const m = await mp3ScanDur(p); if (!m) return null; meta.push(m); }
+  const bounds = [];
+  let acc = 0;
+  for (const m of meta) { bounds.push(acc); acc += m.frames * m.spf / m.sr; }
+  // Chrome считает длительность потока по Info/Xing первого трека — без правки поток мог бы
+  // «заканчиваться» на первом треке. Правим счётчик кадров на суммарный, TOC — линейный.
+  let head = new Uint8Array(await parts[0].slice(0, 256).arrayBuffer());
+  let tagPos = -1;
+  for (let i = 0; i < head.length - 8; i++) {
+    if (head[i] === 0x49 && head[i + 1] === 0x6e && head[i + 2] === 0x66 && head[i + 3] === 0x6f) { tagPos = i; break; } // "Info"
+    if (head[i] === 0x58 && head[i + 1] === 0x69 && head[i + 2] === 0x6e && head[i + 3] === 0x67) { tagPos = i; break; } // "Xing"
+  }
+  let outParts = parts;
+  if (tagPos >= 0 && tagPos + 16 <= head.length) {
+    let total = 0; for (const m of meta) total += m.frames;
+    let size = 0; for (const p of parts) size += p.size;
+    const dv = new DataView(head.buffer);
+    dv.setUint32(tagPos + 8, total);
+    dv.setUint32(tagPos + 12, size);
+    for (let i = 0; i < 100 && tagPos + 16 + i < head.length; i++) head[tagPos + 16 + i] = Math.floor(256 * i / 100);
+    outParts = [new Blob([head]), parts[0].slice(256)].concat(parts.slice(1));
+  }
+  const big = new Blob(outParts, { type: "audio/mpeg" });
+  return { url: URL.createObjectURL(big), bounds: bounds, titles: list.map((el) => mediaTitle(el)) };
+}
+function applyBlockStream(list, st) {
+  if (streamActive || mediaQi !== 0) return; // уже ушли с первого трека — обычная цепочка
+  const el = list[0];
+  if (!el || !el.isConnected) return;
+  streamActive = true;
+  blockStream = { el: el, list: list, url: st.url, bounds: st.bounds,
+                  titles: st.titles, sizes: st.sizes, metaIdx: -1 };
+  const t = el.currentTime || 0;
+  const wasPlaying = !el.paused;
+  try {
+    if (wasPlaying) el.pause();
+    if (el.dataset.blobUrl) { URL.revokeObjectURL(el.dataset.blobUrl); delete el.dataset.blobUrl; el.__blobB = null; }
+    el.src = st.url;
+    el.addEventListener("loadedmetadata", () => {
+      try { el.currentTime = t; } catch (e) {}
+      if (wasPlaying) { const p = el.play(); if (p && p.catch) p.catch(() => {}); }
+    }, { once: true });
+    el.load();
+  } catch (e) { streamActive = false; blockStream = null; }
+}
+function syncBlockMeta() {
+  if (!blockStream || !blockStream.bounds.length) return;
+  const t = blockStream.el.currentTime || 0;
+  let idx = 0;
+  while (idx + 1 < blockStream.bounds.length && t >= blockStream.bounds[idx + 1]) idx++;
+  if (idx !== blockStream.metaIdx) {
+    blockStream.metaIdx = idx;
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: blockStream.titles[idx], artist: "Маккавеев А. В.", album: "Псалтирь — слушание" });
+        navigator.mediaSession.playbackState = "playing";
+      } catch (e) { /* без сессии */ }
+    }
+  }
+}
+function blockJump(dir) {
+  // v12.9.18: переход к соседнему треку блока из единого потока — трек играем своим blob
+  // (время-перематка потока опирается на оценку Chrome по VBR и может быть неточной)
+  if (!blockStream || !blockStream.bounds.length || !mediaChain) return false;
+  const t = blockStream.el.currentTime || 0;
+  let idx = 0;
+  while (idx + 1 < blockStream.bounds.length && t >= blockStream.bounds[idx + 1]) idx++;
+  const k = dir > 0 ? idx + 1 : (t - blockStream.bounds[idx] > 3 ? idx : idx - 1);
+  if (k < 0 || k >= blockStream.list.length) return false;
+  streamActive = false;
+  blockStream.list.forEach((a) => a.pause());
+  mediaQi = k;
+  mediaChain.play(k);
+  return true;
+}
+
 function showListenStep(i) {
   const steps = listenSteps;
   if (!steps || !steps.length) return;
@@ -1939,6 +2092,10 @@ function showListenStep(i) {
     document.querySelectorAll("audio[data-blob-url]").forEach((el) => {
       if (!el.isConnected && el.paused) { URL.revokeObjectURL(el.dataset.blobUrl); delete el.dataset.blobUrl; }
     });
+    // v12.9.18: единый поток блока, вышедший из DOM и остановленный — освобождаем
+    if (blockStream && !blockStream.el.isConnected && blockStream.el.paused) {
+      URL.revokeObjectURL(blockStream.url); blockStream = null; streamActive = false;
+    }
   } catch (e) {}
   const c = document.getElementById("content");
   clearColumnStyles(c);
@@ -1982,6 +2139,7 @@ function showListenStep(i) {
   allA.forEach((au) => {
     au.addEventListener("play", () => {
       allA.forEach((b) => { if (b !== au) b.pause(); });
+      if (streamActive && blockStream && blockStream.el !== au) streamActive = false; // v12.9.18: ручной трек — выходим из потока
       if (au.closest(".aud")) { mediaChain = null; mediaQi = -1; } // одиночный трек — без очереди
       setMediaSession(au);
       mediaPreloadBlob(au); // v12.9.17: одиночный трек — тоже целиком в память
@@ -2012,10 +2170,32 @@ function showListenStep(i) {
         setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);
       });
     };
-    btn.addEventListener("click", () => { list.forEach((a) => a.pause()); qi = 0; qPlay(0); });
+    btn.addEventListener("click", () => {
+      // v12.9.18: блок уже играл единым потоком — пауза/продолжение (или заново с начала)
+      if (blockStream && blockStream.list === list) {
+        const el = blockStream.el;
+        streamActive = true;
+        if (!el.paused && !el.ended) { el.pause(); mediaState("paused"); return; }
+        if (el.ended) { try { el.currentTime = 0; } catch (e) {} }
+        mediaState("playing");
+        const p = el.play();
+        if (p && p.catch) p.catch(() => {});
+        return;
+      }
+      list.forEach((a) => a.pause());
+      qi = 0; streamActive = false; blockStream = null;
+      qPlay(0);
+      buildBlockStream(list).then((st) => { if (st) applyBlockStream(list, st); });
+    });
     list.forEach((a, idx) => {
-      a.addEventListener("play", () => { if (qi >= 0 && idx !== qi) qi = idx; });
+      a.addEventListener("play", () => {
+        if (streamActive && blockStream && blockStream.el !== a) streamActive = false; // v12.9.18: ручной трек — выходим из потока
+        if (qi >= 0 && idx !== qi) qi = idx;
+      });
       a.addEventListener("ended", () => {
+        // v12.9.18: единый поток дошёл до конца блока — стоп; в блоке смены источника нет
+        if (streamActive && blockStream && blockStream.el === a) { qi = -1; streamActive = false; mediaState("paused"); return; }
+        if (streamActive) return;
         if (qi >= 0 && idx === qi) {
           qi = idx + 1;
           if (qi < list.length) qPlay(qi); else { qi = -1; mediaState("paused"); }
