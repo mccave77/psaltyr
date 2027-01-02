@@ -19,6 +19,11 @@ tекущего дня в фоне (через service worker в кэш), с п�
 v12.9.17 (02.01.2027): треки очереди целиком в памяти (blob) — фоновое воспроизведение
 без обращения к сети, звук не пропадает при блокировке экрана после ~5–10 c.
 Флаг в полёте el.__blobP против дублирования загрузок.
+v12.9.18 (02.01.2027): блок слушания — один непрерывный поток из объединённого blob
+(в фоне Chrome теряет вывод звука при смене источника); сторож ловит застывшее время
+без условия readyState; при погашенном экране каждые 20 c переподключается вывод
+(пауза→пуск — эквивалент ручной паузы/пуска); метаданные MediaSession переключаются
+по времени на границах треков блока, next/prev в сессии — перематывают на границы.
 """
 import ast
 import json
@@ -468,13 +473,31 @@ check("app.js: предзагрузка очереди целиком в пам�
 check("app.js: повтор play() при отказе (v12.9.15)",
       'p.catch(() => {' in app and 'setTimeout(() => { try { el.load(); el.play(); } catch (e) {} }, 1500);' in app)
 check("app.js: сторож замершего вывода (v12.9.15)",
-      'el.currentTime === mediaWatch' in app and 'function mediaNudge' in app)
+      'now === mediaWatch) mediaNudge(el)' in app and 'function mediaNudge' in app)
 check("app.js: автоперезапуск вывода при возврате на экран (v12.9.15)",
       'document.addEventListener("visibilitychange"' in app and 'if (!document.hidden) mediaNudge(mediaEl);' in app)
 check("app.js: автоскачивание аудио дня при первом запуске (v12.9.16)",
       'function maybeAutoDownload' in app and 'function downloadDayAudio' in app and
       '(listenSteps || []).forEach' in app and
       app.count('maybeAutoDownload();') >= 1 and 'dayDlRunning = false;' in app)
+check("app.js: блок — единый непрерывный поток из blob (v12.9.18)",
+      'function buildBlockStream' in app and 'function applyBlockStream' in app and 'function stripId3' in app and
+      'if (streamActive || mediaQi !== 0) return;' in app and
+      'if (streamActive && blockStream && blockStream.el === a)' in app and
+      'bs.some((x) => !x)) return null;' in app)
+check("app.js: сторож ловит застывшее время без readyState + переподключение вывода в фоне (v12.9.18)",
+      'if (mediaWatch >= 0 && now === mediaWatch) mediaNudge(el);' in app and
+      '}, 20000);' in app and 'if (!document.hidden) return;' in app)
+check("app.js: метаданные единого потока по границам треков (v12.9.18)",
+      'function syncBlockMeta' in app and 'blockStream.bounds[idx + 1]' in app and
+      'function mp3ScanDur' in app)
+check("app.js: Info-заголовок склейки правится на суммарный счётчик кадров (v12.9.18)",
+      'dv.setUint32(tagPos + 8, total);' in app and 'tagPos >= 0 && tagPos + 16 <= head.length' in app)
+check("app.js: next/prev в сессии — переход к треку блока своим blob (v12.9.18)",
+      'if (streamActive && blockJump(-1)) return;' in app and 'if (streamActive && blockJump(1)) return;' in app and
+      'function blockJump' in app and 'mediaChain.play(k);' in app)
+check("app.js: blob сохраняется для потока и освобождается при выходе (v12.9.18)",
+      'el.__blobB = b;' in app and 'URL.revokeObjectURL(blockStream.url); blockStream = null;' in app)
 idm = app.find('id="kath-listen"')
 idread = app.find('id="menu-daily"')
 check("app.js: кнопка «Слушать» рядом с «Читать»", idm > 0 and abs(idm - idread) < 200, str((idm, idread)))
